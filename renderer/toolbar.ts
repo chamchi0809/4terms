@@ -1,7 +1,7 @@
 import type { CanvasStore } from './store'
 import type { SpaceManager } from './spaces'
 import type { CanvasNodeState, TerminalAgentState } from './types'
-import { AGENT_ACTIVITY_META, AGENT_DISPLAY_NAMES } from './types'
+import { AGENT_ACTIVITY_META, AGENT_DISPLAY_NAMES, visiblePanels } from './types'
 import { NODE_KIND_LABEL } from './nodeView'
 import { icons, nodeKindIcons } from './icons'
 import { t } from './i18n'
@@ -20,6 +20,7 @@ export class CanvasToolbar {
   private root: HTMLDivElement
   private unsubscribe: () => void
   private spaceDots: HTMLDivElement
+  private layoutBtn: HTMLButtonElement
   private spacePrevBtn!: HTMLButtonElement
   private spaceNextBtn!: HTMLButtonElement
   // reorder rebuilds pills, trailing click may never arrive; timestamp instead of a flag
@@ -43,6 +44,9 @@ export class CanvasToolbar {
       this.hooks.onToggleActions?.(actionsBtn)
     })
 
+    this.layoutBtn = this.button('Layout', icons.square, t('showSinglePanel'), () =>
+      this.store.toggleSinglePanel(),
+    )
     this.spacePrevBtn = this.button('SpacePrev', icons.chevronLeft, t('spacePrev'), () =>
       this.spaces.stepOrAdd('left'),
     )
@@ -57,6 +61,7 @@ export class CanvasToolbar {
       portKillerBtn,
       actionsBtn,
       this.sep(),
+      this.layoutBtn,
       this.spacePrevBtn,
       this.spaceDots,
       this.spaceNextBtn,
@@ -76,6 +81,12 @@ export class CanvasToolbar {
     const count = this.spaces.spaceCount
     const active = this.spaces.activeIndex
     const state = this.store.getState()
+    const isSingle = state.dock.spaces[active]?.singlePanel !== undefined
+    this.setButton(
+      this.layoutBtn,
+      isSingle ? icons.layoutGrid : icons.square,
+      t(isSingle ? 'showFourPanels' : 'showSinglePanel'),
+    )
     this.swapArrow(this.spacePrevBtn, active === 0, icons.chevronLeft, t('spacePrev'))
     this.swapArrow(this.spaceNextBtn, active === count - 1, icons.chevronRight, t('spaceNext'))
     this.spaceDots.replaceChildren(
@@ -86,9 +97,16 @@ export class CanvasToolbar {
         dot.setAttribute('aria-label', t('spaceLabel', i + 1))
         const panels = document.createElement('span')
         panels.className = 'space-dot-panels'
-        for (const id of this.spaces.panelIdsAt(i)) {
+        const space = state.dock.spaces[i]
+        const visible = visiblePanels(space)
+        for (const id of space.panels) {
           const node = state.nodes[id]
-          if (node) panels.appendChild(this.panelIcon(node, state.agents[id]))
+          const isHidden = !visible.includes(id)
+          // a hidden agent may still be waiting for the user
+          if (!node || (isHidden && !state.agents[id]?.agent)) continue
+          const icon = this.panelIcon(node, state.agents[id])
+          icon.classList.toggle('is-hidden', isHidden)
+          panels.appendChild(icon)
         }
         const preview = document.createElement('div')
         preview.className = 'space-preview'
@@ -106,7 +124,7 @@ export class CanvasToolbar {
           dot.classList.add('has-delete')
           const del = document.createElement('span')
           del.className = 'space-dot-del'
-          const spaceId = state.dock.spaces[i].id
+          const spaceId = space.id
           const isArmed = this.spaceAwaitingDelete === spaceId
           dot.classList.toggle('is-delete-armed', isArmed)
           del.textContent = isArmed ? '?' : '×'
@@ -153,9 +171,13 @@ export class CanvasToolbar {
   }
 
   private swapArrow(btn: HTMLButtonElement, atEnd: boolean, arrow: string, title: string): void {
-    btn.innerHTML = atEnd ? icons.plus : arrow
-    btn.dataset.tooltip = atEnd ? t('spaceNew') : title
-    btn.setAttribute('aria-label', btn.dataset.tooltip)
+    this.setButton(btn, atEnd ? icons.plus : arrow, atEnd ? t('spaceNew') : title)
+  }
+
+  private setButton(btn: HTMLButtonElement, icon: string, title: string): void {
+    btn.innerHTML = icon
+    btn.dataset.tooltip = title
+    btn.setAttribute('aria-label', title)
   }
 
   // HTML5 dnd gave only a ghost image

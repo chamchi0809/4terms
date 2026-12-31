@@ -12,6 +12,7 @@ import type {
   GitLineChanges,
   GitStatus,
   GitSyncOperation,
+  LineTotal,
 } from '../shared/protocol'
 import { parseLineChanges } from '../shared/lineChanges'
 import {
@@ -21,11 +22,15 @@ import {
   parseBranches,
   parseLog,
   parseNameStatus,
+  parseNumstat,
   parseStatus,
 } from './gitParse'
 import { looksBinary } from './workspaceFiles'
 
 const HISTORY_LIMIT = 300
+
+const MAX_COUNTED_UNTRACKED = 2000
+const MAX_COUNTED_BYTES = 20 * 1024 * 1024
 
 const MAX_LOG_ENTRIES = 2000
 const log: string[] = []
@@ -81,6 +86,13 @@ const isMissing = async (filePath: string): Promise<boolean> =>
     () => true,
   )
 
+/** As git counts them: a last line without a line break is one too. */
+function countLines(bytes: Buffer): number {
+  let lines = bytes.length > 0 && bytes[bytes.length - 1] !== 10 ? 1 : 0
+  for (let at = bytes.indexOf(10); at !== -1; at = bytes.indexOf(10, at + 1)) lines++
+  return lines
+}
+
 /** Text that survives a decode and encode round trip. */
 function exactText(bytes: Buffer): string {
   const text = bytes.toString('utf8')
@@ -120,6 +132,7 @@ export async function initRepository(folder: string): Promise<void> {
 export class GitRepository {
   /** Hidden from the UI by "Close Repository"; nothing on disk changes. */
   isClosed = false
+  private untrackedLines = new Map<string, { version: string; lines: number }>()
 
   constructor(
     private readonly workspaceFolder: string,
@@ -172,12 +185,72 @@ export class GitRepository {
       ).toString('utf8'),
     )
     const addFilePath = this.withFilePath(root)
+    const [stagedLines, unstagedLines] = await Promise.all([
+      this.lineTotal(root, parsed.staged, true),
+      this.lineTotal(root, parsed.unstaged, false),
+    ])
     return {
       ...parsed,
+      stagedLines,
+      unstagedLines,
       conflicts: parsed.conflicts.map(addFilePath),
       staged: parsed.staged.map(addFilePath),
       unstaged: parsed.unstaged.map(addFilePath),
     }
+  }
+
+  private async lineTotal(
+    root: string,
+    changes: Omit<GitChange, 'filePath'>[],
+    isStaged: boolean,
+  ): Promise<LineTotal | null> {
+    const untracked = changes.filter((change) => change.code === '?')
+    if (untracked.length > MAX_COUNTED_UNTRACKED) return null
+    const total: LineTotal = { added: 0, removed: 0 }
+    try {
+      if (changes.length > untracked.length) {
+        const output = await runGit(root, [
+          'diff',
+          '--numstat',
+          '-z',
+          '-M',
+          '--no-ext-diff',
+          ...(isStaged ? ['--cached'] : []),
+        ])
+        const byPath = parseNumstat(output.toString('utf8'))
+        // conflicted files are listed by git, but not part of the section
+        for (const { path: changedPath } of changes) {
+          total.added += byPath.get(changedPath)?.added ?? 0
+          total.removed += byPath.get(changedPath)?.removed ?? 0
+        }
+      }
+      if (!isStaged) {
+        const paths = untracked.map((change) => path.join(root, change.path))
+        total.added += await this.countUntrackedLines(paths)
+      }
+      return total
+    } catch {
+      return null
+    }
+  }
+
+  private async countUntrackedLines(paths: string[]): Promise<number> {
+    const counted: typeof this.untrackedLines = new Map()
+    let total = 0
+    for (const filePath of paths) {
+      const stats = await fs.promises.lstat(filePath).catch(() => null)
+      if (!stats?.isFile() || stats.size > MAX_COUNTED_BYTES) continue
+      const version = `${stats.mtimeMs}:${stats.size}`
+      let entry = this.untrackedLines.get(filePath)
+      if (entry?.version !== version) {
+        const bytes = await fs.promises.readFile(filePath).catch(() => Buffer.alloc(0))
+        entry = { version, lines: looksBinary(bytes) ? 0 : countLines(bytes) }
+      }
+      counted.set(filePath, entry)
+      total += entry.lines
+    }
+    this.untrackedLines = counted
+    return total
   }
 
   private async withPaths(args: string[], paths: string[]): Promise<void> {

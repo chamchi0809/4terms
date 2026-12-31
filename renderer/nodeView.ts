@@ -14,9 +14,12 @@ import { openContextMenu } from './contextMenu'
 import { createButton, createElement } from './dom'
 import { FileEditor, tabTitle } from './fileEditor'
 import type { FileEditorContext } from './fileEditor'
+import type { TextSelection } from './fileNavigator'
 import { icons, nodeKindIcons } from './icons'
 import { settings } from './settings'
 import { t } from './i18n'
+import type { WindowMessage } from './persistence'
+import { WindowPanel } from './windowPanel'
 import type { MessageKey } from './i18n'
 
 export interface CanvasViewHooks {
@@ -56,6 +59,7 @@ interface NodeElements {
   textarea?: HTMLTextAreaElement
   fileEditor?: FileEditor
   terminal?: TerminalController
+  windowPanel?: WindowPanel
   iframe?: HTMLIFrameElement
   urlInput?: HTMLInputElement
   browserBackBtn?: HTMLButtonElement
@@ -73,7 +77,12 @@ export const NODE_KIND_LABEL: Record<NodeKind, MessageKey> = {
   note: 'kindNote',
   browser: 'kindBrowser',
   file: 'kindFile',
+  window: 'kindWindow',
 }
+
+export const AVAILABLE_KINDS = NODE_KINDS.filter(
+  (kind) => kind !== 'window' || window.hostBridge.platform === 'win32',
+)
 
 const AGENT_ACTIVITY_LABEL: Record<AgentActivity, MessageKey> = {
   idle: 'agentIdle',
@@ -173,6 +182,10 @@ export class CanvasView {
     return id ? this.nodeEls.get(id)?.fileEditor : undefined
   }
 
+  selectText(id: string, tab: string, selection: TextSelection): void {
+    this.nodeEls.get(id)?.fileEditor?.select(tab, selection)
+  }
+
   private focusPanel(id: string): void {
     const node = this.store.getState().nodes[id]
     const el = this.nodeEls.get(id)
@@ -181,6 +194,14 @@ export class CanvasView {
     const isBrowsing =
       node?.previewFile === node?.filePath && document.activeElement?.closest('.sidebar')
     if (node?.kind === 'file' && !isBrowsing) el?.fileEditor?.focus()
+  }
+
+  onWindowMessage(message: WindowMessage): void {
+    const panel = this.nodeEls.get(message.id)?.windowPanel
+    if (!panel) return
+    if (message.type === 'window.focused') this.store.setPanelKind(message.id, 'window')
+    else if (message.type === 'window.title') panel.setTitle(message.title)
+    else panel.onDetached()
   }
 
   onRepositoryChanged(): void {
@@ -202,6 +223,7 @@ export class CanvasView {
   private releaseNode(id: string, el: NodeElements): void {
     el.fileEditor?.dispose()
     el.terminal?.dispose()
+    el.windowPanel?.dispose()
     if (el.iframe) this.hooks.onReleaseBrowserUrl?.(id)
     el.container.remove()
   }
@@ -233,7 +255,7 @@ export class CanvasView {
         () => this.selectKind(id, kind),
         nodeKindIcons[kind],
       )
-      kindGroup.appendChild(kindButtons[kind])
+      if (AVAILABLE_KINDS.includes(kind)) kindGroup.appendChild(kindButtons[kind])
     }
 
     const agentBadge = createElement('span', 'cnode-agent')
@@ -295,6 +317,10 @@ export class CanvasView {
       note: () => this.createNoteBody(el, node.id),
       browser: () => this.createBrowserBody(el, node),
       file: () => this.createFileBody(el, node.id),
+      window: () => {
+        el.windowPanel = new WindowPanel(node.id, () => this.sync(this.store.getState()))
+        return el.windowPanel.element
+      },
     }
     const body = createBody[node.kind]()
     el.bodies[node.kind] = body
@@ -453,6 +479,7 @@ export class CanvasView {
     if (node.kind === 'terminal') label = agentDisplayTitle(agentRecord) ?? ''
     if (node.kind === 'browser' && node.url) label = hostLabel(node.url)
     if (node.kind === 'file' && node.filePath) label = tabTitle(node.filePath)
+    if (node.kind === 'window') label = el.windowPanel?.title ?? ''
     el.titleEl.textContent = label || t(NODE_KIND_LABEL[node.kind])
     el.titleEl.title = el.titleEl.textContent
 

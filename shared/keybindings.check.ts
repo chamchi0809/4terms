@@ -29,6 +29,8 @@ assert.equal(commandFor(press('w', 'KeyW', 'control'), 'terminal', false), undef
 assert.equal(commandFor(press('b', 'KeyB', 'control'), 'terminal', false), undefined)
 assert.equal(commandFor(press('b', 'KeyB', 'control'), 'file', false), 'toggleSidebar')
 assert.equal(commandFor(press('b', 'KeyB', 'meta'), 'terminal', true), 'toggleSidebar')
+assert.equal(commandFor(press('F', 'KeyF', 'control', 'shift'), 'terminal', false), 'findInFiles')
+assert.equal(commandFor(press('F', 'KeyF', 'meta', 'shift'), 'terminal', true), 'findInFiles')
 assert.equal(commandFor(press('G', 'KeyG', 'control', 'shift'), null, true), 'showSourceControl')
 assert.equal(findKeybinding(press('=', 'Equal', 'meta'), 'browser', true)?.action, 'zoom-in')
 assert.equal(commandFor(press('=', 'Equal', 'meta'), 'file', true), undefined)

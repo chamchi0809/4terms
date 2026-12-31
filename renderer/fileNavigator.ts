@@ -3,7 +3,7 @@ import { confirmDialog } from './confirmDialog'
 import type { Documents } from './documents'
 import { t } from './i18n'
 import type { CanvasStore } from './store'
-import { fileBaseName, fileTabsOf } from './types'
+import { fileBaseName, fileTabsOf, visiblePanels } from './types'
 
 export function filePathOfTab(tab: string): string {
   return decodeDiffTab(tab)?.filePath ?? tab
@@ -12,7 +12,15 @@ export function filePathOfTab(tab: string): string {
 // right column first: the left one holds the terminals used most
 const SLOT_PREFERENCE = [1, 3, 0, 2]
 
+/** 1-based, on a single line. */
+export interface TextSelection {
+  line: number
+  column: number
+  length: number
+}
+
 export class FileNavigator {
+  onSelect?: (panelId: string, tab: string, selection: TextSelection) => void
   private lastFilePanelId: string | null = null
 
   constructor(
@@ -36,8 +44,10 @@ export class FileNavigator {
 
   private panelFor(tab: string): string | null {
     const { nodes, agents, focusedNodeId } = this.store.getState()
-    const panels = this.store.activeSpace()?.panels ?? []
-    const filePanels = panels.filter((id) => nodes[id]?.kind === 'file')
+    const space = this.store.activeSpace()
+    if (!space) return null
+    const visible = visiblePanels(space)
+    const filePanels = visible.filter((id) => nodes[id]?.kind === 'file')
     const showing = filePanels.find((id) => fileTabsOf(nodes[id]).openFiles.includes(tab))
     if (showing) return showing
     for (const id of [focusedNodeId, this.lastFilePanelId]) {
@@ -51,13 +61,20 @@ export class FileNavigator {
       if (node.kind === 'terminal') return !agents[id]?.agent
       return node.kind === 'note' ? !node.text?.trim() : !node.url
     }
-    const byPreference = SLOT_PREFERENCE.map((slot) => panels[slot]).filter(Boolean)
+    const byPreference = SLOT_PREFERENCE.map((slot) => space.panels[slot]).filter((id) =>
+      visible.includes(id),
+    )
     return byPreference.find(isReplaceable) ?? focusedNodeId ?? byPreference[0] ?? null
   }
 
-  open(tab: string, options: { panelId?: string; isPreview?: boolean } = {}): void {
+  open(
+    tab: string,
+    options: { panelId?: string; isPreview?: boolean; selection?: TextSelection } = {},
+  ): void {
     const panelId = options.panelId ?? this.panelFor(tab)
-    if (panelId) this.store.openTab(panelId, tab, { isPreview: options.isPreview })
+    if (!panelId) return
+    this.store.openTab(panelId, tab, { isPreview: options.isPreview })
+    if (options.selection) this.onSelect?.(panelId, tab, options.selection)
   }
 
   async close(panelId: string, tabs: string[]): Promise<void> {

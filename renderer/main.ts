@@ -11,7 +11,7 @@ import { GitState } from './gitState'
 import { english } from './i18n'
 import { LauncherSettingsDialog } from './launcherSettings'
 import { MenuBar } from './menuBar'
-import { NODE_KIND_LABEL, CanvasView, isBrowserShortcut } from './nodeView'
+import { AVAILABLE_KINDS, NODE_KIND_LABEL, CanvasView, isBrowserShortcut } from './nodeView'
 import { showNotice } from './notices'
 import type { PaletteCommand } from './palette'
 import { Palette } from './palette'
@@ -23,8 +23,7 @@ import { SourceControlView } from './sourceControl'
 import { SpaceManager } from './spaces'
 import { CanvasStore } from './store'
 import { CanvasToolbar } from './toolbar'
-import type { NodeKind } from './types'
-import { scriptGroups } from './types'
+import { scriptGroups, visiblePanels } from './types'
 import { UpdateButton } from './updateButton'
 import '../media/canvas.css'
 
@@ -52,6 +51,10 @@ const persistence = new Persistence(store, {
   },
   onCommand: (command, action) => runCommand(command, action),
   onSettingsChanged: () => view.refreshLaunchers(),
+  onWindowMessage: (message) => {
+    if (message.type === 'window.focused') spaces.reveal(message.id)
+    view.onWindowMessage(message)
+  },
   onPackages: (files, lockfiles) => view.setScriptGroups(scriptGroups(files, lockfiles)),
   onFullScreen: (isFullScreen) => document.body.classList.toggle('is-full-screen', isFullScreen),
   onRecentFolders: (folders) => menuBar.setRecentFolders(folders),
@@ -87,6 +90,8 @@ const view: CanvasView = new CanvasView(store, {
   terminals: persistence.terminals,
   files: { documents, navigator },
 })
+
+navigator.onSelect = (panelId, tab, selection) => view.selectText(panelId, tab, selection)
 
 const explorer = new ExplorerView(store, navigator, documents, gitState)
 const sourceControl = new SourceControlView(navigator, documents, gitState)
@@ -161,13 +166,14 @@ function paletteCommands(): PaletteCommand[] {
   }
   const focusedId = store.getState().focusedNodeId
   const panelCommands = focusedId
-    ? (Object.keys(NODE_KIND_LABEL) as NodeKind[]).map((kind) => ({
+    ? AVAILABLE_KINDS.map((kind) => ({
         label: english('panelToKind', english(NODE_KIND_LABEL[kind])),
         run: () => store.setPanelKind(focusedId, kind),
       }))
     : []
   return [
     command(english('goToFile'), 'quickOpen'),
+    command(english('findInFiles'), 'findInFiles'),
     command(english('openFolder'), 'openFolder'),
     command(english('newWindow'), 'newWindow'),
     command(english('save'), 'saveFile'),
@@ -178,6 +184,7 @@ function paletteCommands(): PaletteCommand[] {
     command(english('sourceControl'), 'showSourceControl'),
     command(english('gitGraph'), 'showGitGraph'),
     ...panelCommands,
+    command(english('toggleSinglePanel'), 'toggleSinglePanel'),
     command(english('nextSpace'), 'nextSpace'),
     command(english('previousSpace'), 'previousSpace'),
     { label: english('portKillerOpen'), run: () => portKiller.open() },
@@ -284,11 +291,20 @@ function runCommand(command: string, action?: string): void {
     case 'showExplorer':
       sidebar.show('explorer')
       break
+    case 'findInFiles': {
+      const selected = view.focusedFileEditor()?.selectedText()
+      sidebar.show('explorer')
+      explorer.openSearch(selected)
+      break
+    }
     case 'showSourceControl':
       sidebar.show('sourceControl')
       break
     case 'showGitGraph':
       sidebar.show('gitGraph')
+      break
+    case 'toggleSinglePanel':
+      store.toggleSinglePanel()
       break
     case 'nextSpace':
       spaces.switchSpace(+1)
@@ -325,8 +341,9 @@ function movesCaret(event: KeyboardEvent): boolean {
 }
 
 function focusNextPanel(direction: 1 | -1): void {
-  const panels = store.activeSpace()?.panels ?? []
-  if (panels.length === 0) return
+  const space = store.activeSpace()
+  if (!space) return
+  const panels = visiblePanels(space)
   const focusedSlot = panels.findIndex((id) => id === store.getState().focusedNodeId)
   const nextSlot =
     focusedSlot === -1 ? 0 : (focusedSlot + direction + panels.length) % panels.length

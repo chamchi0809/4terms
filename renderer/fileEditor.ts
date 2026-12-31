@@ -8,7 +8,7 @@ import { createReadOnlyModel } from './documents'
 import type { Documents } from './documents'
 import { createButton, createElement, errorText } from './dom'
 import { createFileIcon } from './fileIcons'
-import type { FileNavigator } from './fileNavigator'
+import type { FileNavigator, TextSelection } from './fileNavigator'
 import { filePathOfTab } from './fileNavigator'
 import { t } from './i18n'
 import type { MessageKey } from './i18n'
@@ -74,6 +74,7 @@ export class FileEditor {
   private shownTab: string | null = null
   private renderedTabs = ''
   private hasPendingFocus = false
+  private pendingSelection: { tab: string; selection: TextSelection } | null = null
   private readonly unsubscribe: () => void
 
   constructor(
@@ -283,6 +284,7 @@ export class FileEditor {
         readOnly: isReadOnly,
         readOnlyMessage: { value: t('fileReadOnly') },
       })
+      this.applyPendingSelection()
       this.applyPendingFocus()
     }
   }
@@ -312,6 +314,29 @@ export class FileEditor {
         end: selection.endLineNumber - (endsBeforeLine ? 1 : 0),
       }
     })
+  }
+
+  /** Empty unless the selection is within one line. */
+  selectedText(): string {
+    const editor = this.diffHost.hidden ? this.editor : this.diffEditor?.getModifiedEditor()
+    const selection = editor?.getSelection()
+    if (!selection || selection.startLineNumber !== selection.endLineNumber) return ''
+    return editor?.getModel()?.getValueInRange(selection) ?? ''
+  }
+
+  /** Applied once the file is loaded. */
+  select(tab: string, selection: TextSelection): void {
+    this.pendingSelection = { tab, selection }
+    if (this.shownTab === tab && !this.editorHost.hidden) this.applyPendingSelection()
+  }
+
+  private applyPendingSelection(): void {
+    if (!this.editor || this.pendingSelection?.tab !== this.shownTab) return
+    const { line, column, length } = this.pendingSelection.selection
+    this.pendingSelection = null
+    const range = new monaco.Range(line, column, line, column + length)
+    this.editor.setSelection(range)
+    this.editor.revealRangeInCenter(range)
   }
 
   private releaseDiff(): void {

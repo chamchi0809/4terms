@@ -1,6 +1,6 @@
-export type NodeKind = 'terminal' | 'note' | 'browser' | 'file'
+export type NodeKind = 'terminal' | 'note' | 'browser' | 'file' | 'window'
 
-export const NODE_KINDS: NodeKind[] = ['terminal', 'note', 'browser', 'file']
+export const NODE_KINDS: NodeKind[] = ['terminal', 'note', 'browser', 'file', 'window']
 
 export type CanvasNodeId = string
 
@@ -211,6 +211,12 @@ export interface SpaceLayout {
   /** Left column / top row share, 0–1. */
   splitX: number
   splitY: number
+  /** The only panel shown; the other three keep running. Unset: all four are shown. */
+  singlePanel?: CanvasNodeId
+}
+
+export function visiblePanels({ panels, singlePanel }: SpaceLayout): CanvasNodeId[] {
+  return singlePanel ? [singlePanel] : panels
 }
 
 export interface DockState {
@@ -242,6 +248,7 @@ export function normalizeSpaces(
     .map((raw) => ({
       splitX: clampSplit(raw.splitX),
       splitY: clampSplit(raw.splitY),
+      singlePanel: raw.singlePanel as unknown,
       slots: Array.from({ length: PANELS_PER_SPACE }, (_, slot) => claim(raw.panels[slot])),
     }))
 
@@ -251,14 +258,18 @@ export function normalizeSpaces(
   }
   while (leftovers.length > 0 || drafts.length === 0) {
     const slots = Array.from({ length: PANELS_PER_SPACE }, () => leftovers.shift() ?? null)
-    drafts.push({ splitX: 0.5, splitY: 0.5, slots })
+    drafts.push({ splitX: 0.5, splitY: 0.5, singlePanel: undefined, slots })
   }
-  return drafts.map(({ splitX, splitY, slots }) => ({
-    id: createId(),
-    splitX,
-    splitY,
-    panels: slots.map((id) => id ?? createPanel()),
-  }))
+  return drafts.map(({ splitX, splitY, singlePanel, slots }) => {
+    const panels = slots.map((id) => id ?? createPanel())
+    return {
+      id: createId(),
+      splitX,
+      splitY,
+      panels,
+      singlePanel: panels.find((id) => id === singlePanel),
+    }
+  })
 }
 
 /** Where switching by `delta` spaces lands. `create` means one new space has to

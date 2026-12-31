@@ -1,4 +1,4 @@
-export type PanelFocus = 'terminal' | 'note' | 'browser' | 'file' | null
+export type PanelFocus = 'terminal' | 'note' | 'browser' | 'file' | 'window' | null
 
 /** 'outsideTerminalUnlessMac': on Windows/Linux the Ctrl chord belongs to the shell. */
 export type KeybindingScope = 'always' | 'file' | 'browser' | 'outsideTerminalUnlessMac' | 'notMac'
@@ -21,6 +21,7 @@ export const KEYBINDINGS: Keybinding[] = [
   { command: 'newWindow', accelerator: 'CmdOrCtrl+Shift+N', scope: 'always' },
   { command: 'toggleSidebar', accelerator: 'CmdOrCtrl+B', scope: 'outsideTerminalUnlessMac' },
   { command: 'showExplorer', accelerator: 'CmdOrCtrl+Shift+E', scope: 'always' },
+  { command: 'findInFiles', accelerator: 'CmdOrCtrl+Shift+F', scope: 'always' },
   { command: 'showSourceControl', accelerator: 'Ctrl+Shift+G', scope: 'always' },
   // macOS gets these from the application menu
   { command: 'closeWindow', accelerator: 'CmdOrCtrl+Shift+W', scope: 'notMac' },

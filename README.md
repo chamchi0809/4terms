@@ -1,6 +1,6 @@
 # 4terms
 
-A desktop IDE (Electron) with four fixed panels per space.
+A desktop IDE (Electron) with four fixed panels per space, or a single one.
 
 ## Install
 
@@ -21,16 +21,18 @@ Linux has no prebuilt node-pty, so the install compiles it (Python, make, a C++ 
 ## Panels
 
 - A space always has 4 panels. Panels cannot be added, closed or moved. Every panel starts as a terminal.
-- The buttons in the panel header switch it between terminal, note, browser and file. The terminal keeps running while another type is shown.
+- The buttons in the panel header switch it between terminal, note, browser, file and (Windows only) program window. The terminal keeps running while another type is shown.
 - Drag the red cross where the 4 panels meet to resize all of them. Double-click resets to 50/50. Arrow keys work when it has focus.
+- The square button in the top bar (or View menu) switches the space between all 4 panels and only the focused one. Hidden panels keep running and come back as they were. Each space remembers its layout.
 - `<` / `>` (or `Ctrl/Alt+←/→`) switches spaces. `+` at either end adds one.
 - File panels have editor tabs (Monaco: syntax highlighting, no language server). Tabs can be dragged within a panel or to another one. A single click in the explorer opens a preview tab, a double click keeps it.
 - Claude Code and Codex sessions are detected per terminal and shown in the panel header (idle / working / waiting). The Claude and Codex buttons type the command into that terminal. Custom launchers are added with the gear button.
+- A program window panel shows a window of another program: pick it from the list. The program keeps running on its own; 4terms only removes its title bar and keeps it aligned with the panel. Releasing it, or closing 4terms, puts it back. 4terms shortcuts do not work while it has focus, and programs running as administrator cannot be shown.
 - When a shell exits, press Enter in its panel to restart it.
 
 ## Sidebar
 
-- Explorer: create, rename, move, trash. Drag a file into a terminal to type its path.
+- Explorer: create, rename, move, trash, search the text of all files (`Esc` returns to the tree). Drag a file into a terminal to type its path.
 - Source control: stage, unstage, discard, commit, fetch, pull, push.
 - Git graph: branches (switch, create) and commits with their file diffs.
 
@@ -42,6 +44,7 @@ GitHub Actions uses the login of the `gh` CLI.
 | --- | --- | --- |
 | Go to file | `Cmd+P` | `Ctrl+P` |
 | Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+| Find in files | `Cmd+Shift+F` | `Ctrl+Shift+F` |
 
 The command palette lists the others.
 

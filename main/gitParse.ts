@@ -1,7 +1,10 @@
-import type { GitBlame, GitBranch, GitChange, GitChangeCode, GitCommit, GitStatus } from '../shared/protocol'
+import type { GitBlame, GitBranch, GitChange, GitChangeCode, GitCommit, GitStatus, LineTotal } from '../shared/protocol'
 
 type ParsedChange = Omit<GitChange, 'filePath'>
-export type ParsedStatus = Omit<GitStatus, 'conflicts' | 'staged' | 'unstaged'> & {
+export type ParsedStatus = Omit<
+  GitStatus,
+  'conflicts' | 'staged' | 'unstaged' | 'stagedLines' | 'unstagedLines'
+> & {
   conflicts: ParsedChange[]
   staged: ParsedChange[]
   unstaged: ParsedChange[]
@@ -115,6 +118,20 @@ export function parseBlame(output: string): GitBlame {
     if (line.startsWith('summary ')) commit.subject = line.slice(8)
   }
   return blame
+}
+
+/** `git diff --numstat -z`, by path; binary files count as 0. */
+export function parseNumstat(output: string): Map<string, LineTotal> {
+  const totals = new Map<string, LineTotal>()
+  const records = output.split('\0')
+  for (let index = 0; index < records.length; index++) {
+    const fields = /^(\d+|-)\t(\d+|-)\t([^]*)$/.exec(records[index])
+    if (!fields) continue
+    // a rename leaves the path empty and appends the old and the new one
+    const path = fields[3] || records[(index += 2)]
+    totals.set(path, { added: Number(fields[1]) || 0, removed: Number(fields[2]) || 0 })
+  }
+  return totals
 }
 
 /** `git diff-tree --name-status -z` */

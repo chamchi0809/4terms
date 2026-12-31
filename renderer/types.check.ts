@@ -64,6 +64,12 @@ assert.deepEqual(panelsOf([{ grid: {}, panels: { a: {} } }, null], ['a']), [
 assert.equal(normalize([{ panels: [], splitX: 7, splitY: 'x' }], [])[0].splitX, 0.9)
 assert.equal(normalize([{ panels: [], splitX: 7, splitY: 'x' }], [])[0].splitY, 0.5)
 assert.equal(clampSplit(-1), 0.1)
+// A single-panel space only survives a reload when it owns the shown panel.
+const singlePanelOf = (singlePanel: unknown) =>
+  normalize([{ panels: ['a', 'b'], singlePanel }], ['a', 'b'])[0].singlePanel
+assert.equal(singlePanelOf('b'), 'b')
+assert.equal(singlePanelOf('gone'), undefined)
+assert.equal(singlePanelOf(undefined), undefined)
 
 // Address bar: local hosts get http, public hosts https, free text is not a URL.
 assert.equal(normalizeUrl('localhost:5173'), 'http://localhost:5173')

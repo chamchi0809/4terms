@@ -195,12 +195,16 @@ function buildMenu(): void {
           item(message('sourceControl'), 'showSourceControl'),
           item(message('gitGraph'), 'showGitGraph'),
           item(message('toggleSidebar'), 'toggleSidebar'),
+          item(message('toggleSinglePanel'), 'toggleSinglePanel'),
           separator,
           { role: 'togglefullscreen' },
           { role: 'toggleDevTools' },
         ],
       },
-      { label: message('menuGo'), submenu: [item(message('goToFile'), 'quickOpen')] },
+      { label: message('menuGo'), submenu: [
+          item(message('goToFile'), 'quickOpen'),
+          item(message('findInFiles'), 'findInFiles'),
+        ] },
       {
         label: message('menuWindow'),
         role: 'window',

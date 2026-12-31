@@ -40,6 +40,11 @@ import folderOpen from '@tabler/icons/outline/folder-open.svg'
 import folderPlus from '@tabler/icons/outline/folder-plus.svg'
 import gitBranch from '@tabler/icons/outline/git-branch.svg'
 import gitCommit from '@tabler/icons/outline/git-commit.svg'
+import appWindow from '@tabler/icons/outline/app-window.svg'
+import unlink from '@tabler/icons/outline/unlink.svg'
+import search from '@tabler/icons/outline/search.svg'
+import layoutGrid from '@tabler/icons/outline/layout-grid.svg'
+import square from '@tabler/icons/outline/square.svg'
 import minus from '@tabler/icons/outline/minus.svg'
 
 export const nodeKindIcons: Record<NodeKind, string> = {
@@ -47,6 +52,7 @@ export const nodeKindIcons: Record<NodeKind, string> = {
   terminal,
   browser: world,
   file,
+  window: appWindow,
 }
 
 export const icons = {
@@ -64,6 +70,7 @@ export const icons = {
   folderPlus,
   gitBranch,
   gitCommit,
+  layoutGrid,
   minus,
   arrowLeft,
   arrowRight,
@@ -83,7 +90,10 @@ export const icons = {
   rocket,
   settings,
   sparkles,
+  square,
   trash,
+  unlink,
+  search,
   x,
   zoomIn,
   zoomOut,

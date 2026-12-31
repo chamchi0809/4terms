@@ -10,6 +10,12 @@ interface SettingsPayload {
   customLaunchersWorkspace?: { label: string; command: string }[]
 }
 
+/** About the program window shown in panel `id`. */
+export type WindowMessage =
+  | { type: 'window.detached'; id: string }
+  | { type: 'window.focused'; id: string }
+  | { type: 'window.title'; id: string; title: string }
+
 export type NoticeLevel = 'info' | 'error'
 
 type HostMessage =
@@ -32,6 +38,7 @@ type HostMessage =
   | { type: 'settings'; settings: SettingsPayload }
   | { type: 'command'; command: string; action?: string }
   | { type: 'browser.resolved'; requestId: number; url: string }
+  | WindowMessage
   | { type: 'terminal.data'; id: string; data: string }
   | { type: 'terminal.exit'; id: string; exitCode: number }
   | { type: 'terminal.agent'; id: string; agent: AgentKind | null }
@@ -141,6 +148,7 @@ export interface PersistenceHooks {
   onSaveAllAndClose?: () => void
   onCommand?: (command: string, action?: string) => void
   onSettingsChanged?: () => void
+  onWindowMessage?: (message: WindowMessage) => void
   /** The workspace's package.json files (and lockfiles), re-sent on change. */
   onPackages?: (files: { path: string; json: string }[], lockfiles: string[]) => void
 }
@@ -444,6 +452,11 @@ export class Persistence {
         }
         break
       }
+      case 'window.detached':
+      case 'window.focused':
+      case 'window.title':
+        this.hooks.onWindowMessage?.(msg)
+        break
       case 'terminal.data': {
         this.terminalHandlers.get(msg.id)?.onData(msg.data)
         break

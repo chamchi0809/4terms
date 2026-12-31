@@ -118,11 +118,11 @@ const sharedOptions = {
 const builds = [
   {
     ...sharedOptions,
-    entryPoints: ['main/main.ts', 'main/preload.ts'],
+    entryPoints: ['main/main.ts', 'main/preload.ts', 'main/searchWorker.ts'],
     platform: 'node',
     format: 'cjs',
     target: 'node24',
-    external: ['electron', 'node-pty'],
+    external: ['electron', 'node-pty', 'koffi'],
   },
   {
     ...sharedOptions,

@@ -1,13 +1,29 @@
-// =============================================================================
-// PortKillerDialog — modal listing every listening TCP port with the process
-// holding it, filterable by port number or process name, with a per-row kill
-// button. The host does the scanning (lsof / ss / Get-NetTCPConnection) and
-// pushes a fresh list after every kill.
-// =============================================================================
+// Lists the listening TCP ports with the process behind each, its load, and a kill button.
 
+import type { SystemUsage } from '../shared/protocol'
+import { createElement } from './dom'
 import type { PortEntry, PortsBridge } from './persistence'
 import { icons } from './icons'
 import { t } from './i18n'
+
+const USAGE_INTERVAL_MS = 2000
+const COLUMNS = ['cpu', 'gpu', 'memory'] as const
+
+type UsageCells = Record<(typeof COLUMNS)[number], HTMLSpanElement>
+
+function createUsageCells(): UsageCells {
+  const cell = (): HTMLSpanElement => createElement('span', 'port-usage')
+  return { cpu: cell(), gpu: cell(), memory: cell() }
+}
+
+const formatPercent = (value: number | null | undefined): string =>
+  value === null || value === undefined ? '–' : `${value.toFixed(value < 10 ? 1 : 0)}%`
+
+function formatBytes(bytes: number): string {
+  const megabytes = bytes / 1024 ** 2
+  if (megabytes >= 1000) return `${(megabytes / 1024).toFixed(1)} GB`
+  return `${megabytes.toFixed(megabytes < 10 ? 1 : 0)} MB`
+}
 
 export class PortKillerDialog {
   private backdrop: HTMLDivElement | null = null
@@ -15,6 +31,10 @@ export class PortKillerDialog {
   private rows!: HTMLDivElement
   private status!: HTMLParagraphElement
   private ports: PortEntry[] = []
+  private usage: SystemUsage | null = null
+  private usageTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly totals = createUsageCells()
+  private cells: { pid: number; cells: UsageCells }[] = []
   /** pid awaiting a second click to confirm the kill. */
   private pendingKill: number | null = null
 
@@ -87,6 +107,44 @@ export class PortKillerDialog {
     this.search.focus()
     this.render()
     this.bridge.refresh()
+    void this.pollUsage(backdrop)
+  }
+
+  private async pollUsage(dialog: HTMLElement): Promise<void> {
+    this.usage = await window.hostBridge.request('system.usage').catch(() => null)
+    if (this.backdrop !== dialog) return
+    this.showUsage()
+    this.usageTimer = setTimeout(() => void this.pollUsage(dialog), USAGE_INTERVAL_MS)
+  }
+
+  /** Only touches the numbers: new rows would lose focus and hover. */
+  private showUsage(): void {
+    const { usage, totals } = this
+    const memoryShare = (bytes: number): string =>
+      formatPercent(usage && (bytes / usage.totalMemoryBytes) * 100)
+    totals.cpu.textContent = `CPU ${formatPercent(usage?.cpu)}`
+    totals.gpu.textContent = `GPU ${formatPercent(usage?.gpu)}`
+    totals.memory.textContent = `RAM ${memoryShare(usage?.memoryBytes ?? 0)}`
+    for (const { pid, cells } of this.cells) {
+      const load = usage?.processes[pid]
+      cells.cpu.textContent = formatPercent(load?.cpu)
+      cells.gpu.textContent = formatPercent(load?.gpu)
+      cells.memory.textContent = load ? formatBytes(load.memoryBytes) : '–'
+      cells.memory.title = load ? memoryShare(load.memoryBytes) : ''
+    }
+  }
+
+  private header(): HTMLDivElement {
+    const header = createElement('div', 'port-row port-head')
+    for (const column of COLUMNS) this.totals[column].title = t('usageTotalHint')
+    header.append(
+      createElement('span', 'port-num', t('portColumn')),
+      createElement('span', 'port-name', t('processColumn')),
+      ...COLUMNS.map((column) => this.totals[column]),
+      createElement('span', 'port-pid', 'PID'),
+      createElement('span', 'port-kill'),
+    )
+    return header
   }
 
   private matches(p: PortEntry, q: string): boolean {
@@ -103,7 +161,9 @@ export class PortKillerDialog {
     const q = this.search.value.trim().toLowerCase()
     const visible = this.ports.filter((p) => this.matches(p, q))
 
-    this.rows.replaceChildren(...visible.map((p) => this.row(p)))
+    this.cells = []
+    this.rows.replaceChildren(this.header(), ...visible.map((p) => this.row(p)))
+    this.showUsage()
     this.status.textContent = error
       ? t('portKillFailed', error)
       : this.ports.length === 0
@@ -129,7 +189,10 @@ export class PortKillerDialog {
 
     const pid = document.createElement('span')
     pid.className = 'port-pid'
-    pid.textContent = `PID ${p.pid}`
+    pid.textContent = String(p.pid)
+
+    const cells = createUsageCells()
+    this.cells.push({ pid: p.pid, cells })
 
     // Two-step: the first click arms the button, the second kills. Cheaper than
     // a nested confirm dialog and still hard to trigger by accident.
@@ -149,7 +212,7 @@ export class PortKillerDialog {
       }
     })
 
-    row.append(port, name, pid, kill)
+    row.append(port, name, ...COLUMNS.map((column) => cells[column]), pid, kill)
     return row
   }
 
@@ -163,6 +226,7 @@ export class PortKillerDialog {
   close(): void {
     if (!this.backdrop) return
     window.removeEventListener('keydown', this.onKeydown)
+    clearTimeout(this.usageTimer)
     this.backdrop.remove()
     this.backdrop = null
     this.pendingKill = null

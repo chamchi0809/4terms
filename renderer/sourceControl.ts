@@ -1,5 +1,5 @@
 import { describeAccelerator } from '../shared/keybindings'
-import type { DiffTab, GitChange, GitSyncOperation } from '../shared/protocol'
+import type { DiffTab, GitChange, GitSyncOperation, LineTotal } from '../shared/protocol'
 import { encodeDiffTab } from '../shared/protocol'
 import { createChangeRow, onActivate } from './changeRow'
 import { confirmDialog } from './confirmDialog'
@@ -183,8 +183,8 @@ export class SourceControlView implements SidebarView {
     const scrollTop = this.lists.scrollTop
     const sections = [
       this.createSection('conflicts', status.conflicts),
-      this.createSection('staged', status.staged),
-      this.createSection('changes', status.unstaged),
+      this.createSection('staged', status.staged, status.stagedLines),
+      this.createSection('changes', status.unstaged, status.unstagedLines),
     ].filter((section) => section !== null)
     this.lists.replaceChildren(
       ...(sections.length > 0
@@ -194,7 +194,11 @@ export class SourceControlView implements SidebarView {
     this.lists.scrollTop = scrollTop
   }
 
-  private createSection(section: Section, changes: GitChange[]): HTMLElement | null {
+  private createSection(
+    section: Section,
+    changes: GitChange[],
+    lines: LineTotal | null = null,
+  ): HTMLElement | null {
     if (changes.length === 0) return null
     const isCollapsed = this.collapsed.has(section)
     const element = createElement('section', 'change-section')
@@ -209,6 +213,12 @@ export class SourceControlView implements SidebarView {
     twisty.classList.toggle('is-open', !isCollapsed)
     toggle.prepend(twisty)
     toggle.append(createElement('span', 'section-count', String(changes.length)))
+    if (lines) {
+      toggle.append(
+        createElement('span', 'lines-added', `+${lines.added}`),
+        createElement('span', 'lines-removed', `−${lines.removed}`),
+      )
+    }
     head.append(toggle, ...this.actionButtons(section, changes, true))
     element.appendChild(head)
     if (!isCollapsed) {

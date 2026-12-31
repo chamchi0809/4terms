@@ -6,6 +6,7 @@ import {
   normalizeSpaces,
   PANELS_PER_SPACE,
   pathAfterRename,
+  visiblePanels,
   withTabClosed,
   withTabOpened,
 } from './types'
@@ -143,7 +144,22 @@ export class CanvasStore {
 
   focusNode(id: CanvasNodeId): void {
     if (!this.data.nodes[id]) return
-    this.set({ focusedNodeId: id, focusEpoch: this.data.focusEpoch + 1 })
+    const { spaces, active } = this.data.dock
+    const hiddenIn = spaces.find(
+      (space) => space.panels.includes(id) && !visiblePanels(space).includes(id),
+    )
+    this.set({
+      focusedNodeId: id,
+      focusEpoch: this.data.focusEpoch + 1,
+      ...(hiddenIn && {
+        dock: {
+          active,
+          spaces: spaces.map((space) =>
+            space === hiddenIn ? { ...space, singlePanel: id } : space,
+          ),
+        },
+      }),
+    })
   }
 
   unfocus(): void {
@@ -233,6 +249,27 @@ export class CanvasStore {
     this.set({ dock: { spaces, active: index }, focusedNodeId: null })
   }
 
+  /** Switches the active space between all four panels and only the focused one. */
+  toggleSinglePanel(): void {
+    const { spaces, active } = this.data.dock
+    const current = spaces[active]
+    if (!current) return
+    const { focusedNodeId } = this.data
+    const target =
+      current.singlePanel ??
+      current.panels.find((id) => id === focusedNodeId) ??
+      current.panels[0]
+    const singlePanel = current.singlePanel ? undefined : target
+    this.set({
+      dock: {
+        active,
+        spaces: spaces.map((space) => (space === current ? { ...space, singlePanel } : space)),
+      },
+      focusedNodeId: target,
+      focusEpoch: this.data.focusEpoch + 1,
+    })
+  }
+
   setSplit(spaceId: string, splitX: number, splitY: number): void {
     const { spaces, active } = this.data.dock
     this.set({
@@ -259,11 +296,11 @@ export class CanvasStore {
       return id
     })
     const requestedActive = Number(document?.dock?.active) || 0
-    const focusedNodeId = document?.focusedNodeId
+    const visible = spaces.flatMap(visiblePanels)
     this.set({
       nodes,
       dock: { spaces, active: Math.min(Math.max(0, requestedActive), spaces.length - 1) },
-      focusedNodeId: focusedNodeId && nodes[focusedNodeId] ? focusedNodeId : spaces[0].panels[0],
+      focusedNodeId: visible.find((id) => id === document?.focusedNodeId) ?? visible[0],
       focusEpoch: this.data.focusEpoch + 1,
       agents: {},
     })

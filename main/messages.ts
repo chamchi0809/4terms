@@ -42,11 +42,16 @@ const en = {
   sourceControl: 'Source Control',
   gitGraph: 'Git Graph',
   goToFile: 'Go to File…',
+  findInFiles: 'Find in Files…',
+  toggleSinglePanel: 'Switch Space Between Single Panel and 4 Panels',
   commandPalette: 'Command Palette…',
   checkForUpdates: 'Check for Updates…',
   upToDate: '4terms {0} is the latest version.',
   updateUnsupported: 'Only a global npm install updates itself.',
   updateFailed: 'Update failed — {0}',
+  windowGone: 'That window is no longer open.',
+  windowHung: 'That program is not responding.',
+  windowElevated: 'Windows refused: the program probably runs as administrator.',
 }
 
 const ko: typeof en = {
@@ -91,11 +96,16 @@ const ko: typeof en = {
   sourceControl: '소스 제어',
   gitGraph: '깃 그래프',
   goToFile: '파일로 이동…',
+  findInFiles: '파일에서 찾기…',
+  toggleSinglePanel: '스페이스 단일 패널/4패널 전환',
   commandPalette: '명령 팔레트…',
   checkForUpdates: '업데이트 확인…',
   upToDate: '4terms {0}은(는) 최신 버전입니다.',
   updateUnsupported: 'npm으로 전역 설치한 4terms만 자동으로 업데이트됩니다.',
   updateFailed: '업데이트하지 못했습니다 — {0}',
+  windowGone: '이미 닫힌 창입니다.',
+  windowHung: '프로그램이 응답하지 않습니다.',
+  windowElevated: 'Windows가 거부했습니다. 관리자 권한으로 실행된 프로그램일 수 있습니다.',
 }
 
 /** app.getLocale() only reports languages the bundle ships an .lproj for. */

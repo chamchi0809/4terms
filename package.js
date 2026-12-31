@@ -2,7 +2,13 @@ const { execFileSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-const PACKAGED_PATHS = ['/package.json', '/dist', '/node_modules/node-pty']
+const PACKAGED_PATHS = [
+  '/package.json',
+  '/dist',
+  '/node_modules/node-pty',
+  // only loaded on Windows
+  ...(process.platform === 'win32' ? ['/node_modules/koffi', '/node_modules/@koromix'] : []),
+]
 const NODE_PTY_BUILD_INPUTS = /^\/node_modules\/node-pty\/(deps|scripts|src|third_party|typings|binding\.gyp)/
 
 function isIgnored(filePath) {
@@ -11,6 +17,7 @@ function isIgnored(filePath) {
     (kept) =>
       filePath === kept || filePath.startsWith(`${kept}/`) || kept.startsWith(`${filePath}/`),
   )
+  if (/^\/node_modules\/koffi\/(doc|lib|src|vendor)(\/|$)/.test(filePath)) return true
   if (!isPackaged || NODE_PTY_BUILD_INPUTS.test(filePath)) return true
   const prebuild = /^\/node_modules\/node-pty\/prebuilds\/([^/]+)/.exec(filePath)
   if (prebuild) return prebuild[1] !== `${process.platform}-${process.arch}` || filePath.endsWith('.pdb')
@@ -29,7 +36,7 @@ async function main() {
     icon: path.join(__dirname, 'media/icon'),
     ignore: isIgnored,
     // spawn-helper and *.node cannot be executed from inside an asar
-    asar: { unpack: '**/node-pty/**' },
+    asar: { unpack: '**/{node-pty,@koromix}/**' },
     extendInfo: {
       CFBundleDocumentTypes: [
         {

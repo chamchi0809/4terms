@@ -42,11 +42,13 @@ export class MenuBar {
       this.command('sourceControl', 'showSourceControl'),
       this.command('gitGraph', 'showGitGraph'),
       this.command('toggleSidebar', 'toggleSidebar'),
+      this.command('toggleSinglePanel', 'toggleSinglePanel'),
       this.command('toggleFullScreen', 'toggleFullScreen'),
       this.command('toggleDevTools', 'toggleDevTools'),
     ])
     this.addMenu('menuGo', () => [
       this.command('goToFile', 'quickOpen'),
+      this.command('findInFiles', 'findInFiles'),
       this.command('previousSpace', 'previousSpace'),
       this.command('nextSpace', 'nextSpace'),
     ])

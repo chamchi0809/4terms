@@ -1,4 +1,4 @@
-import { spaceTarget } from './types'
+import { spaceTarget, visiblePanels } from './types'
 import type { CanvasNodeId, SpaceLayout } from './types'
 import type { CanvasStore } from './store'
 import type { CanvasView } from './nodeView'
@@ -42,10 +42,6 @@ export class SpaceManager {
     return this.store.getState().dock.active
   }
 
-  panelIdsAt(index: number): CanvasNodeId[] {
-    return this.store.getState().dock.spaces[index]?.panels ?? []
-  }
-
   private render(): void {
     const { spaces, active } = this.store.getState().dock
     const liveIds = new Set(spaces.map((space) => space.id))
@@ -60,6 +56,11 @@ export class SpaceManager {
       root.style.setProperty('--split-x', String(space.splitX))
       root.style.setProperty('--split-y', String(space.splitY))
       root.toggleAttribute('inert', index !== active)
+      root.classList.toggle('is-single', space.singlePanel !== undefined)
+      const visible = visiblePanels(space)
+      for (const panel of root.querySelectorAll<HTMLElement>(':scope > .cnode')) {
+        panel.classList.toggle('is-hidden', !visible.includes(panel.dataset.nodeId ?? ''))
+      }
     })
 
     this.slideTo(spaces, active)
@@ -106,6 +107,11 @@ export class SpaceManager {
     if (!target) return
     if (target.create) this.store.addSpace(target.index)
     else this.store.setActiveSpace(target.index)
+  }
+
+  reveal(panelId: CanvasNodeId): void {
+    const { spaces } = this.store.getState().dock
+    this.store.setActiveSpace(spaces.findIndex((space) => space.panels.includes(panelId)))
   }
 
   stepOrAdd(side: 'left' | 'right'): void {

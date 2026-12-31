@@ -16,11 +16,14 @@ import type {
 import { ActionsHost } from './actionsHost'
 import { BrowserProxyManager } from './browserProxy'
 import { checkEmbeddable } from './embeddable'
+import { EmbeddedWindows } from './embeddedWindows'
+import { FileSearch } from './fileSearch'
 import { GitRepository, cloneRepository, gitLog, initRepository } from './git'
 import { killProcess, readListeningPorts } from './listeningPorts'
 import { message, systemLocale } from './messages'
 import type { Launcher, Storage } from './storage'
 import { TerminalManager } from './terminals'
+import { readUsage } from './usage'
 import { WorkspaceFiles, WorkspaceWatcher } from './workspaceFiles'
 
 const APP_NAME = '4terms'
@@ -73,6 +76,8 @@ export class WorkspaceWindow {
   private readonly watcher: WorkspaceWatcher
   private readonly terminals: TerminalManager
   private readonly actions: ActionsHost
+  private readonly embeddedWindows: EmbeddedWindows
+  private readonly fileSearch = new FileSearch()
   private readonly browserProxy = new BrowserProxyManager()
   private readonly requestHandlers: RequestHandlers
   private readonly promptWaiters = new Map<number, (value: string | null) => void>()
@@ -123,6 +128,7 @@ export class WorkspaceWindow {
       ? new GitRepository(folder, (absolutePath) => shell.trashItem(absolutePath))
       : null
     this.terminals = new TerminalManager(folder, post)
+    this.embeddedWindows = new EmbeddedWindows(this.window, post)
     this.actions = new ActionsHost(this.git, {
       post,
       notice: (level, text, actions) => this.notice(level, text, actions),
@@ -213,6 +219,8 @@ export class WorkspaceWindow {
   private dispose(): void {
     if (this.packagesTimer) clearTimeout(this.packagesTimer)
     this.terminals.disposeAll()
+    this.embeddedWindows.detachAll()
+    this.fileSearch.cancel()
     this.browserProxy.dispose()
     this.actions.dispose()
     this.watcher.dispose()
@@ -293,6 +301,12 @@ export class WorkspaceWindow {
         if (this.git && (await this.git.root())) return this.git.listFiles()
         return files.walk()
       },
+      'system.usage': () => readUsage(),
+      'files.search': async (query) => {
+        if (!files.folder) throw new Error('No folder is open')
+        const listFiles = async (): Promise<string[]> => this.requestHandlers['files.list']()
+        return this.fileSearch.search(files.folder, listFiles, query)
+      },
       'files.readDirectory': async (directory) => {
         const entries = await files.readDirectory(directory)
         const ignored = await this.git?.ignoredAmong(
@@ -371,6 +385,8 @@ export class WorkspaceWindow {
         })
         return filePaths[0] ?? null
       },
+      'windows.list': () => this.embeddedWindows.list(),
+      'windows.attach': (panelId, handle) => this.embeddedWindows.attach(panelId, handle),
     }
   }
 
@@ -379,6 +395,7 @@ export class WorkspaceWindow {
       case 'ready':
         // reloaded page: ptys behind note/browser/file panels are never re-created, would leak
         this.terminals.disposeAll()
+        this.embeddedWindows.detachAll()
         this.post({
           type: 'init',
           folder: this.folder,
@@ -492,6 +509,15 @@ export class WorkspaceWindow {
           String(payload.path ?? ''),
           String(payload.name ?? ''),
         )
+        break
+      case 'window.place':
+        this.embeddedWindows.setBounds(payload.id, payload.bounds, payload.isShown === true)
+        break
+      case 'window.activate':
+        this.embeddedWindows.activate(payload.id)
+        break
+      case 'window.detach':
+        this.embeddedWindows.detach(payload.id)
         break
       case 'terminal.create':
         this.terminals.create(payload.id, payload.cols, payload.rows, payload.cwd)

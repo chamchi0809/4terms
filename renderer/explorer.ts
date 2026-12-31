@@ -9,6 +9,7 @@ import type { GitState } from './gitState'
 import { t } from './i18n'
 import { icons } from './icons'
 import { showNotice } from './notices'
+import { SearchView } from './searchView'
 import type { SidebarView } from './sidebar'
 import { createOpenFolderPrompt } from './sidebar'
 import type { CanvasStore } from './store'
@@ -33,6 +34,7 @@ export class ExplorerView implements SidebarView {
   readonly element = createElement('div', 'explorer')
   readonly actions: HTMLElement[]
   private readonly tree = createElement('div', 'tree')
+  private readonly search: SearchView
   private readonly children = new Map<string, DirectoryEntry[]>()
   private readonly expanded = new Set<string>()
   private rows: VisibleRow[] = []
@@ -48,16 +50,19 @@ export class ExplorerView implements SidebarView {
     private readonly documents: Documents,
     private readonly gitState: GitState,
   ) {
+    this.search = new SearchView(navigator, () => this.closeSearch())
+    this.search.element.hidden = true
     this.actions = [
+      createButton('cnode-btn', t('findInFiles'), () => this.toggleSearch(), icons.search),
       createButton('cnode-btn', t('newFile'), () => void this.startCreating(false), icons.filePlus),
       createButton('cnode-btn', t('newFolder'), () => void this.startCreating(true), icons.folderPlus),
-      createButton('cnode-btn', t('refresh'), () => void this.reload(), icons.refresh),
+      createButton('cnode-btn', t('refresh'), () => this.refresh(), icons.refresh),
       createButton('cnode-btn', t('collapseAll'), () => this.collapseAll(), icons.fold),
     ]
     this.tree.tabIndex = 0
     this.tree.setAttribute('role', 'tree')
     this.tree.setAttribute('aria-label', t('explorer'))
-    this.element.appendChild(this.tree)
+    this.element.append(this.search.element, this.tree)
     this.attachEvents()
     gitState.subscribe(() => this.applyGitStatus())
     store.subscribe((next, previous) => {
@@ -77,14 +82,34 @@ export class ExplorerView implements SidebarView {
       this.element.replaceChildren(createOpenFolderPrompt())
       return
     }
-    this.element.replaceChildren(this.tree)
+    this.element.replaceChildren(this.search.element, this.tree)
     void this.reload()
   }
 
   onShown(): void {}
 
   focus(): void {
+    if (this.tree.hidden) this.search.open()
+    else this.tree.focus()
+  }
+
+  openSearch(text?: string): void {
+    if (!this.folder) return
+    this.search.element.hidden = false
+    this.tree.hidden = true
+    this.search.open(text)
+  }
+
+  private closeSearch(): void {
+    this.search.close()
+    this.search.element.hidden = true
+    this.tree.hidden = false
     this.tree.focus()
+  }
+
+  private toggleSearch(): void {
+    if (this.tree.hidden) this.closeSearch()
+    else this.openSearch()
   }
 
   private async readDirectory(directory: string): Promise<void> {
@@ -94,6 +119,11 @@ export class ExplorerView implements SidebarView {
       this.children.delete(directory)
       this.expanded.delete(directory)
     }
+  }
+
+  private refresh(): void {
+    if (this.tree.hidden) void this.search.run()
+    void this.reload()
   }
 
   async reload(): Promise<void> {
@@ -268,6 +298,7 @@ export class ExplorerView implements SidebarView {
   }
 
   private async startCreating(isDirectory: boolean, target = this.entryAt(this.selectedPath)): Promise<void> {
+    if (this.tree.hidden) this.closeSearch()
     const parent = target ? (target.isDirectory ? target.path : parentOf(target.path)) : ''
     if (parent) {
       this.expanded.add(parent)

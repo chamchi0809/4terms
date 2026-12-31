@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseBlame, parseBranches, parseLog, parseNameStatus, parseStatus } from './gitParse.ts'
+import { parseBlame, parseBranches, parseLog, parseNameStatus, parseNumstat, parseStatus } from './gitParse.ts'
 
 const hash = 'a'.repeat(40)
 const status = parseStatus(
@@ -60,6 +60,16 @@ assert.deepEqual(parseNameStatus('M\0a.ts\0R087\0old.ts\0new.ts\0D\0b.ts\0'), [
   { code: 'R', originalPath: 'old.ts', path: 'new.ts' },
   { code: 'D', path: 'b.ts' },
 ])
+
+assert.deepEqual(
+  [...parseNumstat('3\t1\ta b.ts\0-\t-\ticon.png\x000\t2\t\0old.ts\0new.ts\x005\t0\t한글.md\0')],
+  [
+    ['a b.ts', { added: 3, removed: 1 }],
+    ['icon.png', { added: 0, removed: 0 }],
+    ['new.ts', { added: 0, removed: 2 }],
+    ['한글.md', { added: 5, removed: 0 }],
+  ],
+)
 
 const other = 'b'.repeat(40)
 assert.deepEqual(

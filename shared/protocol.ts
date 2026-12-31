@@ -8,6 +8,50 @@ export interface DirectoryEntry {
   isIgnored: boolean
 }
 
+export interface ApplicationWindow {
+  handle: number
+  title: string
+  /** Empty when Windows does not tell. */
+  processName: string
+}
+
+export interface SearchQuery {
+  text: string
+  isRegex: boolean
+  isCaseSensitive: boolean
+  isWholeWord: boolean
+}
+
+export interface SearchMatch {
+  /** 1-based, as are columns; UTF-16 units. */
+  line: number
+  column: number
+  length: number
+  /** The line, cut around the match. */
+  preview: string
+  previewStart: number
+}
+
+export interface SearchFile {
+  path: string
+  matches: SearchMatch[]
+}
+
+export interface SearchResult {
+  files: SearchFile[]
+  matchCount: number
+  isTruncated: boolean
+}
+
+/** Loads are percentages of the whole machine; gpu is null where it cannot be read. */
+export interface SystemUsage {
+  cpu: number
+  gpu: number | null
+  memoryBytes: number
+  totalMemoryBytes: number
+  processes: Record<number, { cpu: number; gpu: number | null; memoryBytes: number }>
+}
+
 export type FileErrorReason = 'missing' | 'binary' | 'tooLarge' | 'unreadable'
 
 export type FileReadResult =
@@ -28,6 +72,11 @@ export interface GitChange {
   filePath: string
 }
 
+export interface LineTotal {
+  added: number
+  removed: number
+}
+
 export interface GitStatus {
   /** null when HEAD is detached. */
   branch: string | null
@@ -38,6 +87,10 @@ export interface GitStatus {
   conflicts: GitChange[]
   staged: GitChange[]
   unstaged: GitChange[]
+  /** null when it could not be counted. */
+  stagedLines: LineTotal | null
+  /** Untracked files count as added. */
+  unstagedLines: LineTotal | null
 }
 
 export interface GitCommit {
@@ -111,6 +164,9 @@ export type GitSyncOperation = 'fetch' | 'pull' | 'push'
 
 export interface HostRequests {
   'files.list'(): string[]
+  'system.usage'(): SystemUsage
+  /** Replaces the running search. */
+  'files.search'(query: SearchQuery): SearchResult
   'files.readDirectory'(directory: string): DirectoryEntry[]
   'files.read'(filePath: string): FileReadResult
   /** expectedModifiedAt null = overwrite. */
@@ -155,6 +211,9 @@ export interface HostRequests {
   'git.setClosed'(isClosed: boolean): void
   'git.openLog'(): void
   'dialog.pickFolder'(buttonLabel: string): string | null
+  'windows.list'(): ApplicationWindow[]
+  /** Resolves to the window's title. */
+  'windows.attach'(panelId: string, handle: number): string
 }
 
 export type HostRequestResult<Method extends keyof HostRequests> = ReturnType<HostRequests[Method]>
