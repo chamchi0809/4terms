@@ -12,6 +12,8 @@ npm install -g @chamchi0809/4terms
 4t            # reopen the previous windows
 ```
 
+On Windows, after the first `4t`, `4terms.exe` (also when pinned or from a shortcut) can be started directly. It reopens the previous windows.
+
 Linux has no prebuilt node-pty, so the install compiles it (Python, make, a C++ compiler).
 
 ## Panels

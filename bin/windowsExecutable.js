@@ -5,12 +5,46 @@ const { version } = require('../package.json')
 const LANGUAGE = 1033 // en-US, as in the stock electron.exe
 
 /**
+ * Started directly (Start menu, Explorer), 4terms.exe gets no app path and would show
+ * Electron's welcome page. Electron prefers resources/app over that page, so this adds
+ * the path there and hands over to the stock loader.
+ */
+function writeDirectLaunchEntry(electronDirectory) {
+  const applicationRoot = path.join(__dirname, '..')
+  const files = {
+    'package.json': JSON.stringify({ name: '4terms', version, main: 'main.mjs' }),
+    'main.mjs': `import { app } from 'electron/main'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const loader = path.join(process.resourcesPath, 'default_app.asar')
+const hasPath = process.argv.slice(1).some((argument) => !argument.startsWith('-'))
+// electron.exe shares this directory and keeps its own behavior
+if (!hasPath && path.basename(process.execPath).toLowerCase() === '4terms.exe') {
+  process.argv.splice(1, 0, ${JSON.stringify(applicationRoot)})
+}
+app.setAppPath(loader)
+await import(pathToFileURL(path.join(loader, 'main.js')).href)
+`,
+  }
+  const directory = path.join(electronDirectory, 'resources', 'app')
+  fs.mkdirSync(directory, { recursive: true })
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(directory, name)
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) {
+      fs.writeFileSync(file, content)
+    }
+  }
+}
+
+/**
  * Copy of electron.exe with our icon and name. Windows takes both from the
  * executable for Task Manager, pinned icons and Alt+Tab.
  */
 async function ensureWindowsExecutable(electronPath) {
   // sits beside electron.exe: it needs the DLLs there, and an Electron update removes both
   const target = path.join(path.dirname(electronPath), '4terms.exe')
+  writeDirectLaunchEntry(path.dirname(electronPath))
   if (fs.existsSync(target)) return target
 
   const { Data, NtExecutable, NtExecutableResource, Resource } = await import('resedit')
