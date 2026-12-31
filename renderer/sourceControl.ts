@@ -3,6 +3,7 @@ import type { DiffTab, GitChange, GitSyncOperation, LineTotal } from '../shared/
 import { encodeDiffTab } from '../shared/protocol'
 import { createChangeRow, onActivate } from './changeRow'
 import { confirmDialog } from './confirmDialog'
+import { openContextMenu } from './contextMenu'
 import type { Documents } from './documents'
 import { createButton, createElement, errorText } from './dom'
 import type { FileNavigator } from './fileNavigator'
@@ -16,6 +17,7 @@ import { createOpenFolderPrompt } from './sidebar'
 import { fileBaseName } from './types'
 
 type Section = 'conflicts' | 'staged' | 'changes'
+type ToolbarOperation = Exclude<GitSyncOperation, 'sync'>
 
 export class SourceControlView implements SidebarView {
   readonly element = createElement('div', 'source-control')
@@ -23,6 +25,7 @@ export class SourceControlView implements SidebarView {
   private readonly branchRow = createElement('div', 'branch-row')
   private readonly messageInput = createElement('textarea', 'commit-message')
   private readonly commitButton: HTMLButtonElement
+  private readonly commitMenuButton: HTMLButtonElement
   private readonly form = createElement('div', 'commit-form')
   private readonly lists = createElement('div', 'change-lists')
   private readonly collapsed = new Set<Section>()
@@ -34,7 +37,7 @@ export class SourceControlView implements SidebarView {
     private readonly documents: Documents,
     private readonly gitState: GitState,
   ) {
-    const syncButton = (operation: GitSyncOperation, icon: string): HTMLButtonElement =>
+    const syncButton = (operation: ToolbarOperation, icon: string): HTMLButtonElement =>
       createButton('cnode-btn', t(operation), () => void this.sync(operation), icon)
     this.actions = [
       syncButton('fetch', icons.cloudDown),
@@ -45,7 +48,18 @@ export class SourceControlView implements SidebarView {
     this.commitButton = createButton(
       'dialog-btn dialog-btn-primary',
       t('commit'),
-      () => void this.commit(),
+      () => void (this.pendingSync() ? this.sync('sync') : this.commit()),
+    )
+    this.commitMenuButton = createButton(
+      'dialog-btn dialog-btn-primary commit-more',
+      t('commitMore'),
+      () =>
+        openContextMenu(this.commitMenuButton, [
+          { label: t('commit'), onSelect: () => void this.commit() },
+          { label: t('commitAndPush'), onSelect: () => void this.commit('push') },
+          { label: t('commitAndSync'), onSelect: () => void this.commit('sync') },
+        ]),
+      icons.chevronDown,
     )
     const isMac = window.hostBridge.platform === 'darwin'
     this.messageInput.placeholder = t(
@@ -60,7 +74,9 @@ export class SourceControlView implements SidebarView {
       event.preventDefault()
       void this.commit()
     })
-    this.form.append(this.messageInput, this.commitButton)
+    const buttons = createElement('div', 'commit-buttons')
+    buttons.append(this.commitButton, this.commitMenuButton)
+    this.form.append(this.messageInput, buttons)
     this.element.append(this.branchRow, this.form, this.lists)
     gitState.subscribe(() => this.render())
   }
@@ -116,20 +132,45 @@ export class SourceControlView implements SidebarView {
     return this.run(() => window.hostBridge.request('git.sync', operation))
   }
 
-  private syncCommitButton(): void {
+  /** Label of the sync offered in place of a commit, null while there is something to commit. */
+  private pendingSync(): string | null {
     const { status } = this.gitState
-    const hasStaged = !!status?.staged.length
-    const hasChanges = hasStaged || !!status?.unstaged.length
-    this.commitButton.textContent = t(hasStaged || !hasChanges ? 'commit' : 'commitAll')
-    this.commitButton.disabled =
-      this.isBusy ||
-      !hasChanges ||
-      !!status?.conflicts.length ||
-      !this.messageInput.value.trim()
+    if (!status?.branch || !status.headCommit) return null
+    if (status.staged.length + status.unstaged.length + status.conflicts.length > 0) return null
+    if (!status.upstream) return status.hasOrigin ? t('publishBranch') : null
+    const counts = [
+      status.behind > 0 ? `↓${status.behind}` : '',
+      status.ahead > 0 ? `↑${status.ahead}` : '',
+    ].filter(Boolean)
+    return counts.length > 0 ? `${t('syncChanges')} ${counts.join(' ')}` : null
   }
 
-  private async commit(): Promise<void> {
-    if (this.commitButton.disabled || !this.gitState.status) return
+  private canCommit(): boolean {
+    const { status } = this.gitState
+    return (
+      !this.isBusy &&
+      !!status &&
+      status.staged.length + status.unstaged.length > 0 &&
+      status.conflicts.length === 0 &&
+      !!this.messageInput.value.trim()
+    )
+  }
+
+  private syncCommitButton(): void {
+    const { status } = this.gitState
+    const pendingSync = this.pendingSync()
+    const isCommitAll = !status?.staged.length && !!status?.unstaged.length
+    const label = pendingSync ?? t(isCommitAll ? 'commitAll' : 'commit')
+    this.commitButton.textContent = label
+    this.commitButton.title = label
+    this.commitButton.setAttribute('aria-label', label)
+    this.commitButton.disabled = pendingSync ? this.isBusy : !this.canCommit()
+    this.commitMenuButton.hidden = !!pendingSync
+    this.commitMenuButton.disabled = !this.canCommit()
+  }
+
+  private async commit(followUp?: 'push' | 'sync'): Promise<void> {
+    if (!this.canCommit() || !this.gitState.status) return
     const { staged, unstaged } = this.gitState.status
     const message = this.messageInput.value.trim()
     const isCommitted = await this.run(async () => {
@@ -139,6 +180,7 @@ export class SourceControlView implements SidebarView {
     if (!isCommitted) return
     this.messageInput.value = ''
     this.syncCommitButton()
+    if (followUp) await this.sync(followUp)
   }
 
   async discard(changes: GitChange[]): Promise<void> {

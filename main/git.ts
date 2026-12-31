@@ -185,12 +185,17 @@ export class GitRepository {
       ).toString('utf8'),
     )
     const addFilePath = this.withFilePath(root)
-    const [stagedLines, unstagedLines] = await Promise.all([
+    const [hasOrigin, stagedLines, unstagedLines] = await Promise.all([
+      this.text(['remote', 'get-url', 'origin']).then(
+        () => true,
+        () => false,
+      ),
       this.lineTotal(root, parsed.staged, true),
       this.lineTotal(root, parsed.unstaged, false),
     ])
     return {
       ...parsed,
+      hasOrigin,
       stagedLines,
       unstagedLines,
       conflicts: parsed.conflicts.map(addFilePath),
@@ -502,9 +507,10 @@ export class GitRepository {
   async sync(operation: GitSyncOperation): Promise<void> {
     if (operation === 'fetch') await this.text(['fetch', '--all', '--prune'])
     if (operation === 'pull') await this.text(['pull'])
-    if (operation === 'push') {
+    if (operation === 'push' || operation === 'sync') {
       const status = await this.status()
       if (!status?.branch) throw new Error('HEAD is detached')
+      if (operation === 'sync' && status.upstream) await this.text(['pull'])
       await this.text(status.upstream ? ['push'] : ['push', '--set-upstream', 'origin', status.branch])
     }
   }

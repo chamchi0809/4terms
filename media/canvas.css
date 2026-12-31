@@ -1716,6 +1716,21 @@ body.is-resizing-sidebar {
   border-bottom: 1px solid var(--tt-line);
 }
 
+.commit-buttons {
+  display: flex;
+  gap: 1px;
+}
+
+.commit-buttons > .dialog-btn:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.commit-more {
+  flex: none;
+  padding: 0 4px;
+}
+
 .commit-message {
   display: block;
   width: 100%;

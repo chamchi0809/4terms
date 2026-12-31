@@ -82,6 +82,7 @@ export interface GitStatus {
   branch: string | null
   headCommit: string | null
   upstream: string | null
+  hasOrigin: boolean
   ahead: number
   behind: number
   conflicts: GitChange[]
@@ -160,7 +161,7 @@ export interface GitBlame {
   lines: string[]
 }
 
-export type GitSyncOperation = 'fetch' | 'pull' | 'push'
+export type GitSyncOperation = 'fetch' | 'pull' | 'push' | 'sync'
 
 export interface HostRequests {
   'files.list'(): string[]

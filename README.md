@@ -33,7 +33,7 @@ Linux has no prebuilt node-pty, so the install compiles it (Python, make, a C++ 
 ## Sidebar
 
 - Explorer: create, rename, move, trash, search the text of all files (`Esc` returns to the tree). Drag a file into a terminal to type its path.
-- Source control: stage, unstage, discard, commit, fetch, pull, push.
+- Source control: stage, unstage, discard, commit, fetch, pull, push. The arrow next to the commit button commits and pushes or syncs in one go; with nothing left to commit, the button itself syncs or publishes the branch.
 - Git graph: branches (switch, create) and commits with their file diffs.
 
 GitHub Actions uses the login of the `gh` CLI.

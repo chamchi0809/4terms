@@ -3,7 +3,7 @@ import type { GitBlame, GitBranch, GitChange, GitChangeCode, GitCommit, GitStatu
 type ParsedChange = Omit<GitChange, 'filePath'>
 export type ParsedStatus = Omit<
   GitStatus,
-  'conflicts' | 'staged' | 'unstaged' | 'stagedLines' | 'unstagedLines'
+  'hasOrigin' | 'conflicts' | 'staged' | 'unstaged' | 'stagedLines' | 'unstagedLines'
 > & {
   conflicts: ParsedChange[]
   staged: ParsedChange[]
