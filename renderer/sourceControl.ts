@@ -1,0 +1,249 @@
+import { describeAccelerator } from '../shared/keybindings'
+import type { DiffTab, GitChange, GitSyncOperation } from '../shared/protocol'
+import { encodeDiffTab } from '../shared/protocol'
+import { createChangeRow, onActivate } from './changeRow'
+import { confirmDialog } from './confirmDialog'
+import type { Documents } from './documents'
+import { createButton, createElement, errorText } from './dom'
+import type { FileNavigator } from './fileNavigator'
+import type { GitState } from './gitState'
+import { t } from './i18n'
+import type { MessageKey } from './i18n'
+import { icons } from './icons'
+import { showNotice } from './notices'
+import type { SidebarView } from './sidebar'
+import { createOpenFolderPrompt } from './sidebar'
+import { fileBaseName } from './types'
+
+type Section = 'conflicts' | 'staged' | 'changes'
+
+export class SourceControlView implements SidebarView {
+  readonly element = createElement('div', 'source-control')
+  readonly actions: HTMLButtonElement[]
+  private readonly branchRow = createElement('div', 'branch-row')
+  private readonly messageInput = createElement('textarea', 'commit-message')
+  private readonly commitButton: HTMLButtonElement
+  private readonly form = createElement('div', 'commit-form')
+  private readonly lists = createElement('div', 'change-lists')
+  private readonly collapsed = new Set<Section>()
+  private folder: string | null = null
+  private isBusy = false
+
+  constructor(
+    private readonly navigator: FileNavigator,
+    private readonly documents: Documents,
+    private readonly gitState: GitState,
+  ) {
+    const syncButton = (operation: GitSyncOperation, icon: string): HTMLButtonElement =>
+      createButton('cnode-btn', t(operation), () => void this.sync(operation), icon)
+    this.actions = [
+      syncButton('fetch', icons.cloudDown),
+      syncButton('pull', icons.arrowDown),
+      syncButton('push', icons.arrowUp),
+      createButton('cnode-btn', t('refresh'), () => void gitState.refresh(), icons.refresh),
+    ]
+    this.commitButton = createButton(
+      'dialog-btn dialog-btn-primary',
+      t('commit'),
+      () => void this.commit(),
+    )
+    const isMac = window.hostBridge.platform === 'darwin'
+    this.messageInput.placeholder = t(
+      'commitPlaceholder',
+      describeAccelerator('CmdOrCtrl+Enter', isMac),
+    )
+    this.messageInput.rows = 3
+    this.messageInput.spellcheck = false
+    this.messageInput.addEventListener('input', () => this.syncCommitButton())
+    this.messageInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !(isMac ? event.metaKey : event.ctrlKey)) return
+      event.preventDefault()
+      void this.commit()
+    })
+    this.form.append(this.messageInput, this.commitButton)
+    this.element.append(this.branchRow, this.form, this.lists)
+    gitState.subscribe(() => this.render())
+  }
+
+  setFolder(folder: string | null): void {
+    this.folder = folder
+    this.render()
+  }
+
+  onShown(): void {
+    this.gitState.scheduleRefresh()
+  }
+
+  focus(): void {
+    this.messageInput.focus()
+  }
+
+  private async run(operation: () => Promise<unknown>): Promise<boolean> {
+    if (this.isBusy) return false
+    this.setBusy(true)
+    try {
+      await operation()
+      return true
+    } catch (error) {
+      showNotice('error', errorText(error))
+      return false
+    } finally {
+      this.setBusy(false)
+      await this.gitState.refresh()
+    }
+  }
+
+  private setBusy(isBusy: boolean): void {
+    this.isBusy = isBusy
+    this.element.classList.toggle('is-busy', isBusy)
+    for (const button of this.actions) button.disabled = isBusy || !this.gitState.status
+    this.syncCommitButton()
+  }
+
+  private sync(operation: GitSyncOperation): Promise<boolean> {
+    return this.run(() => window.hostBridge.request('git.sync', operation))
+  }
+
+  private syncCommitButton(): void {
+    const { status } = this.gitState
+    const hasStaged = !!status?.staged.length
+    const hasChanges = hasStaged || !!status?.unstaged.length
+    this.commitButton.textContent = t(hasStaged || !hasChanges ? 'commit' : 'commitAll')
+    this.commitButton.disabled =
+      this.isBusy ||
+      !hasChanges ||
+      !!status?.conflicts.length ||
+      !this.messageInput.value.trim()
+  }
+
+  private async commit(): Promise<void> {
+    if (this.commitButton.disabled || !this.gitState.status) return
+    const { staged, unstaged } = this.gitState.status
+    const message = this.messageInput.value.trim()
+    const isCommitted = await this.run(async () => {
+      if (staged.length === 0) await window.hostBridge.request('git.stage', unstaged)
+      await window.hostBridge.request('git.commit', message)
+    })
+    if (!isCommitted) return
+    this.messageInput.value = ''
+    this.syncCommitButton()
+  }
+
+  private async discard(changes: GitChange[]): Promise<void> {
+    const choice = await confirmDialog(
+      changes.length === 1
+        ? t('discardConfirm', fileBaseName(changes[0].path))
+        : t('discardManyConfirm', changes.length),
+      t('discardDetail'),
+      [{ value: 'discard', label: t('discard'), isDanger: true }],
+    )
+    if (!choice) return
+    const isDiscarded = await this.run(() => window.hostBridge.request('git.discard', changes))
+    if (isDiscarded) this.documents.onFilesChanged(changes.map((change) => change.filePath))
+  }
+
+  private render(): void {
+    if (!this.folder) {
+      this.element.replaceChildren(createOpenFolderPrompt())
+      return
+    }
+    const { status, isLoaded } = this.gitState
+    if (!status) {
+      this.element.replaceChildren(
+        createElement('div', 'sidebar-empty', isLoaded ? t('noRepository') : ''),
+      )
+      this.setBusy(this.isBusy)
+      return
+    }
+    if (!this.form.isConnected || this.element.firstChild !== this.branchRow) {
+      this.element.replaceChildren(this.branchRow, this.form, this.lists)
+    }
+    this.branchRow.innerHTML = icons.gitBranch
+    this.branchRow.append(createElement('span', 'branch-name', status.branch ?? t('detachedHead')))
+    if (status.ahead > 0) {
+      this.branchRow.append(createElement('span', 'branch-count is-ahead', `↑${status.ahead}`))
+    }
+    if (status.behind > 0) {
+      this.branchRow.append(createElement('span', 'branch-count is-behind', `↓${status.behind}`))
+    }
+    this.setBusy(this.isBusy)
+
+    const scrollTop = this.lists.scrollTop
+    const sections = [
+      this.createSection('conflicts', status.conflicts),
+      this.createSection('staged', status.staged),
+      this.createSection('changes', status.unstaged),
+    ].filter((section) => section !== null)
+    this.lists.replaceChildren(
+      ...(sections.length > 0
+        ? sections
+        : [createElement('div', 'sidebar-empty', t('noChanges'))]),
+    )
+    this.lists.scrollTop = scrollTop
+  }
+
+  private createSection(section: Section, changes: GitChange[]): HTMLElement | null {
+    if (changes.length === 0) return null
+    const isCollapsed = this.collapsed.has(section)
+    const element = createElement('section', 'change-section')
+    const head = createElement('div', 'section-head')
+    const toggle = createButton('section-toggle', t(section), () => {
+      if (!this.collapsed.delete(section)) this.collapsed.add(section)
+      this.render()
+    })
+    toggle.setAttribute('aria-expanded', String(!isCollapsed))
+    const twisty = createElement('span', 'tree-twisty')
+    twisty.innerHTML = icons.chevronRight
+    twisty.classList.toggle('is-open', !isCollapsed)
+    toggle.prepend(twisty)
+    toggle.append(createElement('span', 'section-count', String(changes.length)))
+    head.append(toggle, ...this.actionButtons(section, changes, true))
+    element.appendChild(head)
+    if (!isCollapsed) {
+      element.append(
+        ...changes.map((change) => {
+          const row = createChangeRow(change, this.actionButtons(section, [change], false))
+          onActivate(row, (isPreview) => this.openChange(section, change, isPreview))
+          return row
+        }),
+      )
+    }
+    return element
+  }
+
+  private actionButtons(section: Section, changes: GitChange[], isAll: boolean): HTMLElement[] {
+    const button = (key: MessageKey, icon: string, onClick: () => void): HTMLButtonElement =>
+      createButton('change-action', t(key), onClick, icon)
+    const stage = button(isAll ? 'stageAll' : 'stage', icons.plus, () => {
+      void this.run(() => window.hostBridge.request('git.stage', changes))
+    })
+    if (section === 'conflicts') return isAll ? [] : [stage]
+    if (section === 'staged') {
+      return [
+        button(isAll ? 'unstageAll' : 'unstage', icons.minus, () => {
+          void this.run(() => window.hostBridge.request('git.unstage', changes))
+        }),
+      ]
+    }
+    return [
+      button(isAll ? 'discardAll' : 'discard', icons.arrowBackUp, () => void this.discard(changes)),
+      stage,
+    ]
+  }
+
+  private openChange(section: Section, change: GitChange, isPreview: boolean): void {
+    // conflict markers are resolved in the file itself
+    if (section === 'conflicts') {
+      this.navigator.open(change.filePath, { isPreview })
+      return
+    }
+    const diff: DiffTab = {
+      source: section === 'staged' ? 'staged' : 'working',
+      path: change.path,
+      originalPath: change.originalPath,
+      filePath: change.filePath,
+    }
+    const isNewFile = section === 'changes' && change.code === '?'
+    this.navigator.open(isNewFile ? change.filePath : encodeDiffTab(diff), { isPreview })
+  }
+}

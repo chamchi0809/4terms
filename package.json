@@ -1,0 +1,50 @@
+{
+  "name": "4terms",
+  "productName": "4terms",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chamchi0809/4terms.git"
+  },
+  "description": "Desktop IDE with four fixed panels per space: terminals, editor tabs, browser, notes.",
+  "main": "dist/main.js",
+  "bin": {
+    "4t": "bin/4t.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "media/icon.png",
+    "media/fonts/LICENSE",
+    "media/runners/NOTICE.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "node esbuild.js && electron .",
+    "build": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "node --experimental-strip-types renderer/types.check.ts && node --experimental-strip-types main/ports.check.ts && node --experimental-strip-types main/actions.check.ts && node --experimental-strip-types main/browserProxy.check.ts && node --experimental-strip-types main/gitParse.check.ts && node --experimental-strip-types shared/keybindings.check.ts && node --experimental-strip-types shared/commitGraph.check.ts && node --experimental-strip-types shared/fuzzyMatch.check.ts && node --experimental-strip-types shared/protocol.check.ts",
+    "package": "npm run build && node package.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "electron": "^45.8.3",
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@tabler/icons": "^3.44.0",
+    "@types/node": "^20.11.0",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-web-links": "^0.11.0",
+    "@xterm/xterm": "^5.5.0",
+    "esbuild": "^0.21.5",
+    "material-icon-theme": "^5.41.0",
+    "monaco-editor": "^0.58.0",
+    "typescript": "^5.6.0"
+  }
+}

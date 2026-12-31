@@ -1,0 +1,320 @@
+import { KEYBINDINGS, describeAccelerator } from '../shared/keybindings'
+import type { DirectoryEntry } from '../shared/protocol'
+import { ActionsPanel } from './actionsPanel'
+import { Documents } from './documents'
+import { ExplorerView, PATH_DRAG_TYPE } from './explorer'
+import { TAB_DRAG_TYPE } from './fileEditor'
+import { FileNavigator, filePathOfTab } from './fileNavigator'
+import { GitGraphView } from './gitGraph'
+import { GitState } from './gitState'
+import { t } from './i18n'
+import { LauncherSettingsDialog } from './launcherSettings'
+import { NODE_KIND_LABEL, CanvasView, isBrowserShortcut } from './nodeView'
+import { showNotice } from './notices'
+import type { PaletteCommand } from './palette'
+import { Palette } from './palette'
+import { Persistence } from './persistence'
+import { PortKillerDialog } from './portKiller'
+import { settings } from './settings'
+import { Sidebar } from './sidebar'
+import { SourceControlView } from './sourceControl'
+import { SpaceManager } from './spaces'
+import { CanvasStore } from './store'
+import { CanvasToolbar } from './toolbar'
+import type { NodeKind } from './types'
+import { scriptGroups } from './types'
+import '../media/canvas.css'
+
+const app = document.getElementById('app') ?? document.body
+const isMac = window.hostBridge.platform === 'darwin'
+document.body.classList.toggle('is-mac', isMac)
+
+const workbench = document.createElement('div')
+workbench.className = 'workbench'
+const canvasEl = document.createElement('div')
+canvasEl.className = 'canvas'
+app.appendChild(workbench)
+
+const store = new CanvasStore()
+const documents = new Documents()
+const navigator = new FileNavigator(store, documents)
+const gitState = new GitState()
+
+const persistence = new Persistence(store, {
+  onInit: (folder) => {
+    explorer.setFolder(folder)
+    sourceControl.setFolder(folder)
+    gitGraph.setFolder(folder)
+    if (folder) void gitState.refresh()
+  },
+  onCommand: (command, action) => runCommand(command, action),
+  onSettingsChanged: () => view.refreshLaunchers(),
+  onPackages: (files, lockfiles) => view.setScriptGroups(scriptGroups(files, lockfiles)),
+  onFullScreen: (isFullScreen) => document.body.classList.toggle('is-full-screen', isFullScreen),
+  onWindowFocused: () => {
+    documents.onFilesChanged(null)
+    onRepositoryChanged()
+  },
+  onWorkspaceChanged: (paths) => {
+    documents.onFilesChanged(paths)
+    void explorer.onFilesChanged(paths)
+    onRepositoryChanged()
+  },
+  onNotice: showNotice,
+  onPrompt: (request) => palette.openPrompt(request),
+  onOpenFile: (filePath, panelId) => navigator.open(filePath, { panelId }),
+  onSaveAllAndClose: () => {
+    void documents.saveAll().then((isSaved) => {
+      if (isSaved) persistence.send({ type: 'savedAll' })
+    })
+  },
+})
+
+const view: CanvasView = new CanvasView(store, {
+  onOpenExternal: (url) => persistence.openExternal(url),
+  onCheckEmbeddable: (url) => persistence.checkEmbeddable(url),
+  onResolveBrowserUrl: (id, url) => persistence.resolveBrowserUrl(id, url),
+  onReleaseBrowserUrl: (id) => persistence.releaseBrowserUrl(id),
+  onBrowserAlert: (message) => persistence.showBrowserAlert(message),
+  onOpenLocalUrl: (url) => spaces.openUrlInNewSpace(url),
+  onOpenDevTools: () => persistence.openDevTools(),
+  onCustomizeLaunchers: () =>
+    launcherSettings.open(settings.customLaunchersGlobal, settings.customLaunchersWorkspace),
+  terminals: persistence.terminals,
+  files: { documents, navigator },
+})
+
+const explorer = new ExplorerView(store, navigator, documents, gitState)
+const sourceControl = new SourceControlView(navigator, documents, gitState)
+const gitGraph = new GitGraphView(navigator)
+const sidebar = new Sidebar({ explorer, sourceControl, gitGraph })
+workbench.append(sidebar.element, canvasEl)
+
+gitState.subscribe(() => {
+  const { status } = gitState
+  const paths = [
+    ...(status?.conflicts ?? []),
+    ...(status?.staged ?? []),
+    ...(status?.unstaged ?? []),
+  ].map((change) => change.path)
+  sidebar.setBadge('sourceControl', new Set(paths).size)
+})
+
+store.subscribe(({ nodes, focusedNodeId }, previous) => {
+  const node = focusedNodeId ? nodes[focusedNodeId] : undefined
+  if (node?.kind !== 'file' || !node.filePath || nodes === previous.nodes) return
+  palette.noteOpened(filePathOfTab(node.filePath))
+})
+
+function onRepositoryChanged(): void {
+  gitState.scheduleRefresh()
+  gitGraph.onRepositoryChanged()
+  view.onRepositoryChanged()
+}
+
+const spaces: SpaceManager = new SpaceManager(canvasEl, store, view)
+
+const launcherSettings = new LauncherSettingsDialog((scopes) =>
+  persistence.setCustomLaunchers(scopes),
+)
+const portKiller = new PortKillerDialog(persistence.ports)
+const actionsPanel = new ActionsPanel(persistence.actions)
+
+new CanvasToolbar(app, store, spaces, {
+  onOpenPortKiller: () => portKiller.open(),
+  onToggleActions: (anchor) => actionsPanel.toggle(anchor),
+})
+
+const palette = new Palette(paletteCommands, (filePath) => navigator.open(filePath))
+
+function paletteCommands(): PaletteCommand[] {
+  const command = (label: string, name: string): PaletteCommand => {
+    const binding = KEYBINDINGS.find((candidate) => candidate.command === name)
+    return {
+      label,
+      shortcut: binding && describeAccelerator(binding.accelerator, isMac),
+      run: () => runCommand(name),
+    }
+  }
+  const focusedId = store.getState().focusedNodeId
+  const panelCommands = focusedId
+    ? (Object.keys(NODE_KIND_LABEL) as NodeKind[]).map((kind) => ({
+        label: t('panelToKind', t(NODE_KIND_LABEL[kind])),
+        run: () => store.setPanelKind(focusedId, kind),
+      }))
+    : []
+  return [
+    command(t('goToFile'), 'quickOpen'),
+    command(t('openFolder'), 'openFolder'),
+    command(t('newWindow'), 'newWindow'),
+    command(t('save'), 'saveFile'),
+    command(t('saveAll'), 'saveAllFiles'),
+    command(t('closeTabCommand'), 'closeTab'),
+    command(t('toggleSidebar'), 'toggleSidebar'),
+    command(t('explorer'), 'showExplorer'),
+    command(t('sourceControl'), 'showSourceControl'),
+    command(t('gitGraph'), 'showGitGraph'),
+    ...panelCommands,
+    command(t('nextSpace'), 'nextSpace'),
+    command(t('previousSpace'), 'previousSpace'),
+    { label: t('portKillerOpen'), run: () => portKiller.open() },
+    command(t('exportLayout'), 'export'),
+    command(t('importLayout'), 'import'),
+  ]
+}
+
+canvasEl.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = event.dataTransfer.types.includes(TAB_DRAG_TYPE) ? 'move' : 'copy'
+})
+
+const quoteForShell = (path: string): string =>
+  isMac ? `'${path.replaceAll("'", `'\\''`)}'` : `"${path}"`
+
+async function dropPath(entry: DirectoryEntry, panelId: string): Promise<void> {
+  if (store.getState().nodes[panelId]?.kind === 'terminal') {
+    const path = await window.hostBridge.request('files.absolutePath', entry.path)
+    persistence.terminals.input(panelId, `${quoteForShell(path)} `)
+    store.focusNode(panelId)
+  } else if (!entry.isDirectory) {
+    navigator.open(entry.path, { panelId })
+  }
+}
+
+canvasEl.addEventListener('drop', (event) => {
+  const { dataTransfer } = event
+  const target = event.target as HTMLElement
+  const panelId = target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId
+  if (!dataTransfer) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!panelId) return
+
+  const draggedTab = dataTransfer.getData(TAB_DRAG_TYPE)
+  if (draggedTab) {
+    const { tab, panelId: fromId } = JSON.parse(draggedTab) as { tab: string; panelId: string }
+    const index = target.closest<HTMLElement>('.file-tab')?.dataset.tabIndex
+    store.moveTab(tab, fromId, panelId, index === undefined ? undefined : Number(index))
+    return
+  }
+  const draggedPath = dataTransfer.getData(PATH_DRAG_TYPE)
+  if (draggedPath) {
+    void dropPath(JSON.parse(draggedPath) as DirectoryEntry, panelId)
+    return
+  }
+  const uris = [...dataTransfer.files]
+    .map((file) => window.hostBridge.pathForFile(file))
+    .filter(Boolean)
+    .map((path) => `file://${path.replaceAll('\\', '/').split('/').map(encodeURIComponent).join('/')}`)
+  if (uris.length > 0) persistence.dropFiles(uris, panelId)
+})
+
+function focusedFile(): { panelId: string; tab: string } | null {
+  const { focusedNodeId, nodes } = store.getState()
+  const node = focusedNodeId ? nodes[focusedNodeId] : undefined
+  return node?.kind === 'file' && node.filePath ? { panelId: node.id, tab: node.filePath } : null
+}
+
+function runCommand(command: string, action?: string): void {
+  const file = focusedFile()
+  switch (command) {
+    case 'openFolder':
+    case 'newWindow':
+      persistence.send({ type: 'runCommand', command })
+      break
+    case 'quickOpen':
+      palette.openFiles()
+      break
+    case 'commandPalette':
+      palette.openCommands()
+      break
+    case 'saveFile':
+      if (file) void documents.save(filePathOfTab(file.tab))
+      break
+    case 'saveAllFiles':
+      void documents.saveAll()
+      break
+    case 'closeTab':
+      if (file) void navigator.close(file.panelId, [file.tab])
+      break
+    case 'toggleSidebar':
+      sidebar.toggle()
+      break
+    case 'showExplorer':
+      sidebar.show('explorer')
+      break
+    case 'showSourceControl':
+      sidebar.show('sourceControl')
+      break
+    case 'showGitGraph':
+      sidebar.show('gitGraph')
+      break
+    case 'nextSpace':
+      spaces.switchSpace(+1)
+      break
+    case 'previousSpace':
+      spaces.switchSpace(-1)
+      break
+    case 'export':
+      persistence.exportDocument()
+      break
+    case 'import':
+      persistence.requestImport()
+      break
+    case 'browserShortcut':
+      if (isBrowserShortcut(action)) view.runBrowserShortcut(action)
+      break
+  }
+}
+
+function isTyping(): boolean {
+  const active = document.activeElement
+  return (
+    active instanceof HTMLElement &&
+    (active.matches('textarea, input') ||
+      active.isContentEditable ||
+      active.closest('.monaco-editor') !== null)
+  )
+}
+
+// word-wise caret movement: Option on macOS, Ctrl elsewhere
+function movesCaret(event: KeyboardEvent): boolean {
+  const isInTerminal = document.activeElement?.closest('.xterm') != null
+  return isTyping() && !isInTerminal && (isMac ? event.altKey : event.ctrlKey)
+}
+
+function focusNextPanel(direction: 1 | -1): void {
+  const panels = store.activeSpace()?.panels ?? []
+  if (panels.length === 0) return
+  const focusedSlot = panels.findIndex((id) => id === store.getState().focusedNodeId)
+  const nextSlot =
+    focusedSlot === -1 ? 0 : (focusedSlot + direction + panels.length) % panels.length
+  store.focusNode(panels[nextSlot])
+}
+
+window.addEventListener('keydown', (event) => {
+  if (
+    (event.ctrlKey || event.altKey) &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+  ) {
+    if (movesCaret(event)) return
+    event.preventDefault()
+    spaces.switchSpace(event.key === 'ArrowRight' ? +1 : -1)
+    return
+  }
+
+  const { focusedNodeId, nodes } = store.getState()
+  if (focusedNodeId && nodes[focusedNodeId]?.kind === 'browser') return
+  // buttons keep native Tab order
+  if (isTyping() || document.activeElement instanceof HTMLButtonElement) return
+  if (document.activeElement?.closest('.sidebar')) return
+
+  if (event.key === 'Escape') store.unfocus()
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    focusNextPanel(event.shiftKey ? -1 : 1)
+  }
+})
+
+persistence.ready()

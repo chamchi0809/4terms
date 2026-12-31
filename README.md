@@ -1,0 +1,67 @@
+# 4terms
+
+A desktop IDE (Electron) with four fixed panels per space.
+
+## Install
+
+Not published yet. From a checkout, on any platform with Node.js 22.12+:
+
+```bash
+npm install
+npm install -g "$(npm pack --silent | tail -1)"
+4t .          # open a folder
+4t            # reopen the previous windows
+```
+
+Linux has no prebuilt node-pty, so the install compiles it (Python, make, a C++ compiler).
+
+## Panels
+
+- A space always has 4 panels. Panels cannot be added, closed or moved. Every panel starts as a terminal.
+- The buttons in the panel header switch it between terminal, note, browser and file. The terminal keeps running while another type is shown.
+- Drag the red cross where the 4 panels meet to resize all of them. Double-click resets to 50/50. Arrow keys work when it has focus.
+- `<` / `>` (or `Ctrl/Alt+←/→`) switches spaces. `+` at either end adds one.
+- File panels have editor tabs (Monaco: syntax highlighting, no language server). Tabs can be dragged within a panel or to another one. A single click in the explorer opens a preview tab, a double click keeps it.
+- Claude Code and Codex sessions are detected per terminal and shown in the panel header (idle / working / waiting). The Claude and Codex buttons type the command into that terminal. Custom launchers are added with the gear button.
+- When a shell exits, press Enter in its panel to restart it.
+
+## Sidebar
+
+- Explorer: create, rename, move, trash. Drag a file into a terminal to type its path.
+- Source control: stage, unstage, discard, commit, fetch, pull, push.
+- Git graph: branches (switch, create) and commits with their file diffs.
+
+GitHub Actions uses the login of the `gh` CLI.
+
+## Shortcuts
+
+| Command | macOS | Windows / Linux |
+| --- | --- | --- |
+| Go to file | `Cmd+P` | `Ctrl+P` |
+| Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+
+The command palette lists the others.
+
+## Development
+
+```bash
+npm install
+npm start
+npm run typecheck
+npm run check
+npm run package   # release/, for the current platform
+```
+
+Release: `npm version patch`, then push the commit and the `v*` tag. `.github/workflows/publish.yml` checks the package on Linux, Windows and macOS and publishes it to npm with the `NPM_TOKEN` secret.
+
+The macOS build is signed ad hoc, not notarized.
+
+## Credits
+
+- Visual style: [TOTEMui](https://totem.iltim.as/)
+- Font: [Departure Mono](https://departuremono.com/), see `media/fonts/LICENSE`
+- Runner sprites: see `media/runners/NOTICE.md`
+- Editor: [Monaco](https://github.com/microsoft/monaco-editor)
+- File icons: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), recolored at build time
+
+MIT
