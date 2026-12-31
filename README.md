@@ -14,6 +14,8 @@ npm install -g @chamchi0809/4terms
 
 On Windows, after the first `4t`, `4terms.exe` (also when pinned or from a shortcut) can be started directly. It reopens the previous windows.
 
+4terms updates itself: a new version is downloaded in the background and installed when you quit, or right away with the update button in the top bar. This needs `npm` on the PATH and a global install.
+
 Linux has no prebuilt node-pty, so the install compiles it (Python, make, a C++ compiler).
 
 ## Panels

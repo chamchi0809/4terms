@@ -6,7 +6,13 @@ import { fileURLToPath } from 'url'
 import { BrowserWindow, Notification, app, clipboard, dialog, shell } from 'electron'
 import { findKeybinding } from '../shared/keybindings'
 import type { PanelFocus } from '../shared/keybindings'
-import type { HostRequests, HostResponse, NoticeAction, PromptRequest } from '../shared/protocol'
+import type {
+  HostRequests,
+  HostResponse,
+  NoticeAction,
+  PromptRequest,
+  UpdateState,
+} from '../shared/protocol'
 import { ActionsHost } from './actionsHost'
 import { BrowserProxyManager } from './browserProxy'
 import { checkEmbeddable } from './embeddable'
@@ -43,7 +49,9 @@ export interface WorkspaceWindowHooks {
   /** Commands that belong to the app, not to one page. */
   runAppCommand(command: string, source: WorkspaceWindow, action?: string): boolean
   onClosed(source: WorkspaceWindow): void
-  onCloseCancelled(): void
+  /** isSaving: the window closes by itself once its files are saved. */
+  onCloseCancelled(isSaving: boolean): void
+  updateState(): UpdateState
 }
 
 function sanitizeLaunchers(value: unknown): Launcher[] {
@@ -240,7 +248,7 @@ export class WorkspaceWindow {
     if (!this.window.isDestroyed()) this.window.webContents.send('message', payload)
   }
 
-  private notice(level: 'info' | 'error', text: string, actions: NoticeAction[] = []): void {
+  notice(level: 'info' | 'error', text: string, actions: NoticeAction[] = []): void {
     this.post({ type: 'notice', level, text, actions })
   }
 
@@ -262,11 +270,11 @@ export class WorkspaceWindow {
       cancelId: 2,
     })
     if (response === 2) {
-      this.hooks.onCloseCancelled()
+      this.hooks.onCloseCancelled(false)
       return
     }
     if (response === 0) {
-      this.hooks.onCloseCancelled()
+      this.hooks.onCloseCancelled(true)
       this.post({ type: 'saveAllAndClose' })
       return
     }
@@ -378,6 +386,7 @@ export class WorkspaceWindow {
           settings: this.launcherSettings(),
         })
         this.postRecentFolders()
+        this.postUpdateState(this.hooks.updateState())
         this.post({ type: 'fullScreen', isFullScreen: this.window.isFullScreen() })
         this.schedulePackages()
         break
@@ -515,6 +524,10 @@ export class WorkspaceWindow {
 
   postRecentFolders(): void {
     this.post({ type: 'recentFolders', folders: this.storage.settings.recentFolders })
+  }
+
+  postUpdateState(state: UpdateState): void {
+    this.post({ type: 'update', state })
   }
 
   private launcherSettings(): object {

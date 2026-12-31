@@ -10,7 +10,11 @@ const LANGUAGE = 1033 // en-US, as in the stock electron.exe
  * the path there and hands over to the stock loader.
  */
 function writeDirectLaunchEntry(electronDirectory) {
-  const applicationRoot = path.join(__dirname, '..')
+  // relative: an update is prepared in one directory and then moved
+  const applicationRoot = path.relative(
+    path.join(electronDirectory, 'resources'),
+    path.join(__dirname, '..'),
+  )
   const files = {
     'package.json': JSON.stringify({ name: '4terms', version, main: 'main.mjs' }),
     'main.mjs': `import { app } from 'electron/main'
@@ -21,7 +25,7 @@ const loader = path.join(process.resourcesPath, 'default_app.asar')
 const hasPath = process.argv.slice(1).some((argument) => !argument.startsWith('-'))
 // electron.exe shares this directory and keeps its own behavior
 if (!hasPath && path.basename(process.execPath).toLowerCase() === '4terms.exe') {
-  process.argv.splice(1, 0, ${JSON.stringify(applicationRoot)})
+  process.argv.splice(1, 0, path.join(process.resourcesPath, ${JSON.stringify(applicationRoot)}))
 }
 app.setAppPath(loader)
 await import(pathToFileURL(path.join(loader, 'main.js')).href)

@@ -7,6 +7,7 @@ import { KEYBINDINGS } from '../shared/keybindings'
 import { message } from './messages'
 import { Storage } from './storage'
 import { resolveShellPath } from './terminals'
+import { Updater } from './updater'
 import { WorkspaceWindow } from './workspaceWindow'
 import type { WorkspaceWindowHooks } from './workspaceWindow'
 
@@ -17,6 +18,9 @@ app.setName('4terms')
 const workspaceWindows = new Set<WorkspaceWindow>()
 let storage: Storage
 let isQuitting = false
+const updater = new Updater(() => {
+  for (const each of workspaceWindows) each.postUpdateState(updater.state)
+})
 
 function adoptLoginShellPath(): void {
   if (process.platform === 'win32' || process.stdin.isTTY) return
@@ -39,7 +43,18 @@ function persistOpenFolders(): void {
   storage.updateSettings({ openFolders: [...workspaceWindows].map(({ folder }) => folder) })
 }
 
+async function checkForUpdates(source: WorkspaceWindow): Promise<void> {
+  try {
+    const result = await updater.check()
+    if (result === 'current') source.notice('info', message('upToDate', app.getVersion()))
+    else if (result === 'unsupported') source.notice('info', message('updateUnsupported'))
+  } catch (error) {
+    source.notice('error', message('updateFailed', (error as Error).message))
+  }
+}
+
 const hooks: WorkspaceWindowHooks = {
+  updateState: () => updater.state,
   runAppCommand(command, source, action) {
     if (command === 'openFolder') void chooseFolder(source)
     else if (command === 'openFolderPath') {
@@ -49,6 +64,11 @@ const hooks: WorkspaceWindowHooks = {
     } else if (command === 'newWindow') openWindow(null)
     else if (command === 'closeWindow') source.window.close()
     else if (command === 'quit') app.quit()
+    else if (command === 'checkForUpdates') void checkForUpdates(source)
+    else if (command === 'restartToUpdate') {
+      updater.requestRelaunch()
+      app.quit()
+    }
     else if (command === 'openRecent') {
       if (action && storage.settings.recentFolders.includes(action)) openFolder(action, source)
     }
@@ -59,8 +79,9 @@ const hooks: WorkspaceWindowHooks = {
     workspaceWindows.delete(source)
     persistOpenFolders()
   },
-  onCloseCancelled() {
+  onCloseCancelled(isSaving) {
     isQuitting = false
+    if (!isSaving) updater.cancelRelaunch()
   },
 }
 
@@ -154,6 +175,8 @@ function buildMenu(): void {
           item(message('exportLayout'), 'export'),
           item(message('importLayout'), 'import'),
           separator,
+          item(message('checkForUpdates'), 'checkForUpdates'),
+          separator,
           item(message('closeTab'), 'closeTab'),
           {
             label: message('closeWindow'),
@@ -227,6 +250,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     isQuitting = true
   })
+  app.on('will-quit', () => updater.applyOnQuit())
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
@@ -240,5 +264,6 @@ if (!app.requestSingleInstanceLock()) {
     if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, '../media/icon.png'))
     buildMenu()
     openInitialWindows()
+    updater.start()
   })
 }

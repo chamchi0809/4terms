@@ -8,6 +8,7 @@ import { t } from './i18n'
 
 export interface ToolbarHooks {
   menuBar?: HTMLElement
+  updateButton?: HTMLElement
   onOpenPortKiller?: () => void
   onToggleActions?: (anchor: HTMLElement) => void
 }
@@ -60,6 +61,7 @@ export class CanvasToolbar {
       this.spaceDots,
       this.spaceNextBtn,
     )
+    if (hooks.updateButton) this.root.append(hooks.updateButton)
     parent.prepend(this.root)
 
     this.syncSpaces()

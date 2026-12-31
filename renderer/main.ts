@@ -25,6 +25,7 @@ import { CanvasStore } from './store'
 import { CanvasToolbar } from './toolbar'
 import type { NodeKind } from './types'
 import { scriptGroups } from './types'
+import { UpdateButton } from './updateButton'
 import '../media/canvas.css'
 
 const app = document.getElementById('app') ?? document.body
@@ -54,6 +55,7 @@ const persistence = new Persistence(store, {
   onPackages: (files, lockfiles) => view.setScriptGroups(scriptGroups(files, lockfiles)),
   onFullScreen: (isFullScreen) => document.body.classList.toggle('is-full-screen', isFullScreen),
   onRecentFolders: (folders) => menuBar.setRecentFolders(folders),
+  onUpdateState: (state) => updateButton.setState(state),
   onWindowFocused: () => {
     documents.onFilesChanged(null)
     onRepositoryChanged()
@@ -123,9 +125,11 @@ const portKiller = new PortKillerDialog(persistence.ports)
 const actionsPanel = new ActionsPanel(persistence.actions)
 
 const menuBar = new MenuBar(runCommand)
+const updateButton = new UpdateButton(runCommand)
 
 new CanvasToolbar(app, store, spaces, {
   menuBar: isMac ? undefined : menuBar.element,
+  updateButton: updateButton.element,
   onOpenPortKiller: () => portKiller.open(),
   onToggleActions: (anchor) => actionsPanel.toggle(anchor),
 })
@@ -179,6 +183,7 @@ function paletteCommands(): PaletteCommand[] {
     { label: english('portKillerOpen'), run: () => portKiller.open() },
     command(english('exportLayout'), 'export'),
     command(english('importLayout'), 'import'),
+    command(english('checkForUpdates'), 'checkForUpdates'),
     ...gitCommands
       .available()
       .map(({ id, label }) => ({ label, run: () => void gitCommands.run(id) })),
@@ -246,6 +251,8 @@ function runCommand(command: string, action?: string): void {
     case 'openRecent':
     case 'closeWindow':
     case 'quit':
+    case 'checkForUpdates':
+    case 'restartToUpdate':
     case 'toggleFullScreen':
     case 'toggleDevTools':
       persistence.send({ type: 'runCommand', command, action })

@@ -204,6 +204,22 @@ body:has(> .context-menu) :is(.toolbar, .toolbar-sep, .space-dots) {
   color: var(--tt-ink);
 }
 
+.update-button {
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.update-button[hidden] {
+  display: none;
+}
+
+.update-button.is-ready {
+  border-color: var(--tt-blue);
+  color: var(--tt-blue);
+}
+
 .workbench {
   display: flex;
   flex: 1 1 auto;

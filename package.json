@@ -1,7 +1,7 @@
 {
   "name": "@chamchi0809/4terms",
   "productName": "4terms",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -27,7 +27,7 @@
     "build": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "check": "node --experimental-strip-types renderer/types.check.ts && node --experimental-strip-types main/ports.check.ts && node --experimental-strip-types main/actions.check.ts && node --experimental-strip-types main/browserProxy.check.ts && node --experimental-strip-types main/gitParse.check.ts && node --experimental-strip-types shared/keybindings.check.ts && node --experimental-strip-types shared/commitGraph.check.ts && node --experimental-strip-types shared/fuzzyMatch.check.ts && node --experimental-strip-types shared/protocol.check.ts && node --experimental-strip-types shared/lineChanges.check.ts && node --experimental-strip-types shared/gitCommands.check.ts",
+    "check": "node --experimental-strip-types renderer/types.check.ts && node --experimental-strip-types main/version.check.ts && node --experimental-strip-types main/ports.check.ts && node --experimental-strip-types main/actions.check.ts && node --experimental-strip-types main/browserProxy.check.ts && node --experimental-strip-types main/gitParse.check.ts && node --experimental-strip-types shared/keybindings.check.ts && node --experimental-strip-types shared/commitGraph.check.ts && node --experimental-strip-types shared/fuzzyMatch.check.ts && node --experimental-strip-types shared/protocol.check.ts && node --experimental-strip-types shared/lineChanges.check.ts && node --experimental-strip-types shared/gitCommands.check.ts",
     "package": "npm run build && node package.js",
     "prepack": "npm run build"
   },

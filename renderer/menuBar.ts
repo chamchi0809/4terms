@@ -25,6 +25,7 @@ export class MenuBar {
       this.command('importLayout', 'import'),
       this.command('closeTabCommand', 'closeTab'),
       this.command('closeWindow', 'closeWindow'),
+      this.command('checkForUpdates', 'checkForUpdates'),
       this.command('quit', 'quit'),
     ])
     this.addMenu('menuEdit', () => [

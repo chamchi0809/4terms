@@ -43,6 +43,10 @@ const en = {
   gitGraph: 'Git Graph',
   goToFile: 'Go to File…',
   commandPalette: 'Command Palette…',
+  checkForUpdates: 'Check for Updates…',
+  upToDate: '4terms {0} is the latest version.',
+  updateUnsupported: 'Only a global npm install updates itself.',
+  updateFailed: 'Update failed — {0}',
 }
 
 const ko: typeof en = {
@@ -88,6 +92,10 @@ const ko: typeof en = {
   gitGraph: '깃 그래프',
   goToFile: '파일로 이동…',
   commandPalette: '명령 팔레트…',
+  checkForUpdates: '업데이트 확인…',
+  upToDate: '4terms {0}은(는) 최신 버전입니다.',
+  updateUnsupported: 'npm으로 전역 설치한 4terms만 자동으로 업데이트됩니다.',
+  updateFailed: '업데이트하지 못했습니다 — {0}',
 }
 
 /** app.getLocale() only reports languages the bundle ships an .lproj for. */

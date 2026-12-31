@@ -54,6 +54,14 @@ async function executablePath() {
 
 async function main() {
   makeSpawnHelperExecutable()
+  // main/updater.ts: finish the install without starting the app
+  if (flags.includes('--prepare')) {
+    const electronPath = require('electron')
+    if (process.platform === 'win32') {
+      await require('./windowsExecutable').ensureWindowsExecutable(electronPath)
+    }
+    return
+  }
 
   const environment = { ...process.env }
   // set inside VS Code terminals; Electron would start as plain Node

@@ -161,6 +161,10 @@ export type HostRequestResult<Method extends keyof HostRequests> = ReturnType<Ho
 
 export type HostResponse = { value: unknown } | { error: string }
 
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'downloading' | 'ready' | 'failed'; version: string }
+
 export interface NoticeAction {
   label: string
   message: unknown
