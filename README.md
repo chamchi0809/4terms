@@ -4,11 +4,10 @@ A desktop IDE (Electron) with four fixed panels per space.
 
 ## Install
 
-Not published yet. From a checkout, on any platform with Node.js 22.12+:
+On any platform with Node.js 22.12+:
 
 ```bash
-npm install
-npm install -g "$(npm pack --silent | tail -1)"
+npm install -g @chamchi0809/4terms
 4t .          # open a folder
 4t            # reopen the previous windows
 ```

@@ -31,9 +31,9 @@ jobs:
       - run: npm pack
       - name: Install the package and run 4t
         run: |
-          npm install -g ./4terms-*.tgz
+          npm install -g ./chamchi0809-4terms-*.tgz
           4t --version
-          node -e "require(require('child_process').execSync('npm root -g').toString().trim() + '/4terms/node_modules/node-pty')"
+          node -e "require(require('child_process').execSync('npm root -g').toString().trim() + '/@chamchi0809/4terms/node_modules/node-pty')"
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
