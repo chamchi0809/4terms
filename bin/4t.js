@@ -39,20 +39,38 @@ function makeSpawnHelperExecutable() {
   }
 }
 
-makeSpawnHelperExecutable()
+async function executablePath() {
+  // electron 45 downloads its binary on the first require
+  const electronPath = require('electron')
+  if (process.platform !== 'win32') return electronPath
+  try {
+    const { ensureWindowsExecutable } = require('./windowsExecutable')
+    return await ensureWindowsExecutable(electronPath)
+  } catch (error) {
+    console.error(`4t: starting without the 4terms icon: ${error.message}`)
+    return electronPath
+  }
+}
 
-const environment = { ...process.env }
-// set inside VS Code terminals; Electron would start as plain Node
-delete environment.ELECTRON_RUN_AS_NODE
+async function main() {
+  makeSpawnHelperExecutable()
 
-// electron 45 downloads its binary on the first require
-const child = spawn(require('electron'), [applicationRoot, ...(folder ? [folder] : []), ...flags], {
-  detached: true,
-  stdio: 'ignore',
-  env: environment,
-})
-child.on('error', (error) => {
+  const environment = { ...process.env }
+  // set inside VS Code terminals; Electron would start as plain Node
+  delete environment.ELECTRON_RUN_AS_NODE
+
+  const child = spawn(
+    await executablePath(),
+    [applicationRoot, ...(folder ? [folder] : []), ...flags],
+    { detached: true, stdio: 'ignore', env: environment },
+  )
+  child.on('error', fail)
+  child.unref()
+}
+
+function fail(error) {
   console.error(`4t: ${error.message}`)
   process.exitCode = 1
-})
-child.unref()
+}
+
+main().catch(fail)

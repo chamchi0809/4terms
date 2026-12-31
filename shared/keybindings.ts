@@ -1,7 +1,7 @@
 export type PanelFocus = 'terminal' | 'note' | 'browser' | 'file' | null
 
 /** 'outsideTerminalUnlessMac': on Windows/Linux the Ctrl chord belongs to the shell. */
-export type KeybindingScope = 'always' | 'file' | 'browser' | 'outsideTerminalUnlessMac'
+export type KeybindingScope = 'always' | 'file' | 'browser' | 'outsideTerminalUnlessMac' | 'notMac'
 
 export interface Keybinding {
   command: string
@@ -22,6 +22,10 @@ export const KEYBINDINGS: Keybinding[] = [
   { command: 'toggleSidebar', accelerator: 'CmdOrCtrl+B', scope: 'outsideTerminalUnlessMac' },
   { command: 'showExplorer', accelerator: 'CmdOrCtrl+Shift+E', scope: 'always' },
   { command: 'showSourceControl', accelerator: 'Ctrl+Shift+G', scope: 'always' },
+  // macOS gets these from the application menu
+  { command: 'closeWindow', accelerator: 'CmdOrCtrl+Shift+W', scope: 'notMac' },
+  { command: 'toggleFullScreen', accelerator: 'F11', scope: 'notMac' },
+  { command: 'toggleDevTools', accelerator: 'Ctrl+Shift+I', scope: 'notMac' },
   { command: 'browserShortcut', action: 'reload', accelerator: 'CmdOrCtrl+R', scope: 'browser' },
   { command: 'browserShortcut', action: 'reload', accelerator: 'CmdOrCtrl+Shift+R', scope: 'browser' },
   { command: 'browserShortcut', action: 'location', accelerator: 'CmdOrCtrl+L', scope: 'browser' },
@@ -63,9 +67,16 @@ function matchesAccelerator(accelerator: string, pressed: PressedKey, isMac: boo
   ) {
     return false
   }
-  // Hangul IME: key = 'ㅔ', code = 'KeyP'. Dvorak: code lies, key doesn't.
-  if (/^[a-z]$/i.test(pressed.key)) return pressed.key.toUpperCase() === key
-  return pressed.code === (CODE_BY_SYMBOL[key] ?? `Key${key}`)
+  if (/^F\d+$/.test(key)) return pressed.key === key
+  if (/^[A-Z]$/.test(key)) return letterOf(pressed) === key
+  return pressed.code === CODE_BY_SYMBOL[key]
+}
+
+/** Upper-case letter of a chord, whatever the input language. */
+export function letterOf({ key, code }: { key: string; code: string }): string | null {
+  // Hangul IME: key = 'ㅔ' or 'Process', code = 'KeyP'. Dvorak: code lies, key doesn't.
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase()
+  return /^Key([A-Z])$/.exec(code)?.[1] ?? null
 }
 
 export function findKeybinding(
@@ -76,6 +87,7 @@ export function findKeybinding(
   return KEYBINDINGS.find(({ accelerator, scope }) => {
     if (!matchesAccelerator(accelerator, pressed, isMac)) return false
     if (scope === 'always') return true
+    if (scope === 'notMac') return !isMac
     if (scope === 'outsideTerminalUnlessMac') return isMac || focus !== 'terminal'
     return focus === scope
   })

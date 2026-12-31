@@ -20,6 +20,7 @@ type HostMessage =
       settings?: SettingsPayload
     }
   | { type: 'fullScreen'; isFullScreen: boolean }
+  | { type: 'recentFolders'; folders: string[] }
   | { type: 'windowFocused' }
   | { type: 'workspace.changed'; paths: string[] | null }
   | { type: 'notice'; level: NoticeLevel; text: string; actions: NoticeAction[] }
@@ -128,6 +129,7 @@ export interface ActionsBridge {
 export interface PersistenceHooks {
   onInit?: (folder: string | null) => void
   onFullScreen?: (isFullScreen: boolean) => void
+  onRecentFolders?: (folders: string[]) => void
   onWindowFocused?: () => void
   /** null: too many paths to list. */
   onWorkspaceChanged?: (paths: string[] | null) => void
@@ -391,6 +393,9 @@ export class Persistence {
       }
       case 'fullScreen':
         this.hooks.onFullScreen?.(msg.isFullScreen)
+        break
+      case 'recentFolders':
+        this.hooks.onRecentFolders?.(msg.folders)
         break
       case 'windowFocused':
         this.hooks.onWindowFocused?.()

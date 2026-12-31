@@ -3,6 +3,7 @@ import type { ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
+import { letterOf } from '../shared/keybindings'
 import { t } from './i18n'
 import type { AgentActivity, AgentKind } from './types'
 import { classifyAgentTitle, cleanAgentTitle, isLocalUrl } from './types'
@@ -318,6 +319,20 @@ export class TerminalController {
       return true
     })
 
+    // OSC 52: full-screen TUIs own the mouse selection and copy through this.
+    this.term.parser.registerOscHandler(52, (data) => {
+      const payload = data.slice(data.indexOf(';') + 1)
+      // '?' asks to read the clipboard; never answer that
+      if (!payload || payload === '?' || this.disposed) return true
+      try {
+        const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))
+        this.bridge.copy(new TextDecoder().decode(bytes))
+      } catch {
+        /* not base64 */
+      }
+      return true
+    })
+
     // xterm.js sends Shift+Enter as a plain CR, which TUIs like Claude Code
     // treat as submit. Send backslash+CR (line continuation) instead so
     // Claude Code inserts a newline; shells (zsh/bash) show a PS2
@@ -337,19 +352,16 @@ export class TerminalController {
       // identical across platforms and the browser's own copy/paste (which the
       // hidden xterm helper textarea would otherwise mishandle) never fires.
       const mod = ev.ctrlKey || ev.metaKey
-      if (mod && !ev.altKey && (ev.key === 'c' || ev.key === 'C')) {
-        // Only intercept when there's a selection — otherwise let Ctrl+C through
-        // so it still sends SIGINT to the shell / running program.
-        if (this.term.hasSelection()) {
-          if (ev.type === 'keydown') {
-            ev.preventDefault()
-            this.copySelection()
-          }
-          return false
+      const letter = letterOf(ev)
+      if (mod && !ev.altKey && letter === 'C' && this.term.hasSelection()) {
+        // Without a selection Ctrl+C falls through and stays SIGINT.
+        if (ev.type === 'keydown') {
+          ev.preventDefault()
+          this.copySelection()
         }
-        return true
+        return false
       }
-      if (mod && !ev.altKey && (ev.key === 'v' || ev.key === 'V')) {
+      if (mod && !ev.altKey && letter === 'V') {
         if (ev.type === 'keydown') {
           ev.preventDefault()
           this.requestPaste()
@@ -361,6 +373,20 @@ export class TerminalController {
           ev.preventDefault()
           this.requestPaste()
         }
+        return false
+      }
+      // xterm drops keyCode 229 (key taken by the IME), so Ctrl+letter would be lost
+      if (
+        ev.type === 'keydown' &&
+        ev.keyCode === 229 &&
+        letter &&
+        ev.ctrlKey &&
+        !ev.altKey &&
+        !ev.metaKey &&
+        !ev.shiftKey
+      ) {
+        ev.preventDefault()
+        this.term.input(String.fromCharCode(letter.charCodeAt(0) - 64))
         return false
       }
       return true
@@ -505,6 +531,12 @@ export class TerminalController {
   }
 
   // ---- Clipboard ------------------------------------------------------------
+
+  runEditCommand(action: string): void {
+    if (action === 'copy') this.copySelection()
+    else if (action === 'paste') this.requestPaste()
+    else if (action === 'selectAll') this.term.selectAll()
+  }
 
   /** Copy the current selection to the system clipboard, then clear it. */
   private copySelection(): void {

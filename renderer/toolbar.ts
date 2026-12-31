@@ -7,6 +7,7 @@ import { icons, nodeKindIcons } from './icons'
 import { t } from './i18n'
 
 export interface ToolbarHooks {
+  menuBar?: HTMLElement
   onOpenPortKiller?: () => void
   onToggleActions?: (anchor: HTMLElement) => void
 }
@@ -50,6 +51,7 @@ export class CanvasToolbar {
       this.spaces.stepOrAdd('right'),
     )
 
+    if (hooks.menuBar) this.root.append(hooks.menuBar)
     this.root.append(
       portKillerBtn,
       actionsBtn,

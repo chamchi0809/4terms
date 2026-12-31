@@ -5,10 +5,12 @@ import { Documents } from './documents'
 import { ExplorerView, PATH_DRAG_TYPE } from './explorer'
 import { TAB_DRAG_TYPE } from './fileEditor'
 import { FileNavigator, filePathOfTab } from './fileNavigator'
+import { GitCommands } from './gitCommands'
 import { GitGraphView } from './gitGraph'
 import { GitState } from './gitState'
-import { t } from './i18n'
+import { english } from './i18n'
 import { LauncherSettingsDialog } from './launcherSettings'
+import { MenuBar } from './menuBar'
 import { NODE_KIND_LABEL, CanvasView, isBrowserShortcut } from './nodeView'
 import { showNotice } from './notices'
 import type { PaletteCommand } from './palette'
@@ -51,6 +53,7 @@ const persistence = new Persistence(store, {
   onSettingsChanged: () => view.refreshLaunchers(),
   onPackages: (files, lockfiles) => view.setScriptGroups(scriptGroups(files, lockfiles)),
   onFullScreen: (isFullScreen) => document.body.classList.toggle('is-full-screen', isFullScreen),
+  onRecentFolders: (folders) => menuBar.setRecentFolders(folders),
   onWindowFocused: () => {
     documents.onFilesChanged(null)
     onRepositoryChanged()
@@ -120,12 +123,29 @@ const launcherSettings = new LauncherSettingsDialog((scopes) =>
 const portKiller = new PortKillerDialog(persistence.ports)
 const actionsPanel = new ActionsPanel(persistence.actions)
 
+const menuBar = new MenuBar(runCommand)
+
 new CanvasToolbar(app, store, spaces, {
+  menuBar: isMac ? undefined : menuBar.element,
   onOpenPortKiller: () => portKiller.open(),
   onToggleActions: (anchor) => actionsPanel.toggle(anchor),
 })
 
 const palette = new Palette(paletteCommands, (filePath) => navigator.open(filePath))
+
+const gitCommands = new GitCommands({
+  store,
+  documents,
+  navigator,
+  gitState,
+  sourceControl,
+  palette,
+  focusedFile,
+  focusedFileEditor: () => view.focusedFileEditor(),
+  openFolder: (folder) =>
+    persistence.send({ type: 'runCommand', command: 'openFolderPath', action: folder }),
+  onRepositoryChanged,
+})
 
 function paletteCommands(): PaletteCommand[] {
   const command = (label: string, name: string): PaletteCommand => {
@@ -139,27 +159,30 @@ function paletteCommands(): PaletteCommand[] {
   const focusedId = store.getState().focusedNodeId
   const panelCommands = focusedId
     ? (Object.keys(NODE_KIND_LABEL) as NodeKind[]).map((kind) => ({
-        label: t('panelToKind', t(NODE_KIND_LABEL[kind])),
+        label: english('panelToKind', english(NODE_KIND_LABEL[kind])),
         run: () => store.setPanelKind(focusedId, kind),
       }))
     : []
   return [
-    command(t('goToFile'), 'quickOpen'),
-    command(t('openFolder'), 'openFolder'),
-    command(t('newWindow'), 'newWindow'),
-    command(t('save'), 'saveFile'),
-    command(t('saveAll'), 'saveAllFiles'),
-    command(t('closeTabCommand'), 'closeTab'),
-    command(t('toggleSidebar'), 'toggleSidebar'),
-    command(t('explorer'), 'showExplorer'),
-    command(t('sourceControl'), 'showSourceControl'),
-    command(t('gitGraph'), 'showGitGraph'),
+    command(english('goToFile'), 'quickOpen'),
+    command(english('openFolder'), 'openFolder'),
+    command(english('newWindow'), 'newWindow'),
+    command(english('save'), 'saveFile'),
+    command(english('saveAll'), 'saveAllFiles'),
+    command(english('closeTabCommand'), 'closeTab'),
+    command(english('toggleSidebar'), 'toggleSidebar'),
+    command(english('explorer'), 'showExplorer'),
+    command(english('sourceControl'), 'showSourceControl'),
+    command(english('gitGraph'), 'showGitGraph'),
     ...panelCommands,
-    command(t('nextSpace'), 'nextSpace'),
-    command(t('previousSpace'), 'previousSpace'),
-    { label: t('portKillerOpen'), run: () => portKiller.open() },
-    command(t('exportLayout'), 'export'),
-    command(t('importLayout'), 'import'),
+    command(english('nextSpace'), 'nextSpace'),
+    command(english('previousSpace'), 'previousSpace'),
+    { label: english('portKillerOpen'), run: () => portKiller.open() },
+    command(english('exportLayout'), 'export'),
+    command(english('importLayout'), 'import'),
+    ...gitCommands
+      .available()
+      .map(({ id, label }) => ({ label, run: () => void gitCommands.run(id) })),
   ]
 }
 
@@ -221,8 +244,19 @@ function runCommand(command: string, action?: string): void {
   switch (command) {
     case 'openFolder':
     case 'newWindow':
-      persistence.send({ type: 'runCommand', command })
+    case 'openRecent':
+    case 'closeWindow':
+    case 'quit':
+    case 'toggleFullScreen':
+    case 'toggleDevTools':
+      persistence.send({ type: 'runCommand', command, action })
       break
+    case 'edit': {
+      const terminal = view.focusedTerminal()
+      if (terminal) terminal.runEditCommand(action ?? '')
+      else persistence.send({ type: 'runCommand', command, action })
+      break
+    }
     case 'quickOpen':
       palette.openFiles()
       break

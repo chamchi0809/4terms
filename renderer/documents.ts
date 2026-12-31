@@ -216,6 +216,12 @@ export class Documents {
     target.model?.dispose()
   }
 
+  /** Undoable, and not saved. */
+  edit(filePath: string, content: string): void {
+    const model = this.documents.get(filePath)?.model
+    if (model) replaceChangedText(model, content)
+  }
+
   /** Unsaved ones stay: a removed space must not take edits with it. */
   releaseUnused(openPaths: Set<string>): void {
     for (const filePath of [...this.documents.keys()]) {

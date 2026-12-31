@@ -12,6 +12,7 @@ export function confirmDialog<Value extends string>(
   title: string,
   detail: string,
   choices: ConfirmChoice<Value>[],
+  cancelLabel = t('cancel'),
 ): Promise<Value | null> {
   return new Promise((resolve) => {
     const previouslyFocused = document.activeElement as HTMLElement | null
@@ -43,7 +44,7 @@ export function confirmDialog<Value extends string>(
       button.classList.toggle('is-danger', !!isDanger)
       return button
     })
-    footer.append(createButton('dialog-btn', t('cancel'), () => finish(null)), ...buttons.reverse())
+    footer.append(createButton('dialog-btn', cancelLabel, () => finish(null)), ...buttons.reverse())
     dialog.append(
       createElement('div', 'dialog-title', title),
       createElement('div', 'dialog-hint', detail),

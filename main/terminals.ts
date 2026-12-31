@@ -97,6 +97,14 @@ export class TerminalManager {
     }
   }
 
+  /** Agents read an image from the clipboard themselves, on their own paste key. */
+  pasteImage(id: string): void {
+    const agent = this.lastAgents.get(id)
+    if (!agent) return
+    const usesAltV = process.platform === 'win32' && (agent === 'claude' || agent === 'pi')
+    this.input(id, usesAltV ? '\x1bv' : '\x16')
+  }
+
   resize(id: string, cols: number, rows: number): void {
     try {
       this.procs.get(id)?.proc.resize(clampDim(cols, 80), clampDim(rows, 24))

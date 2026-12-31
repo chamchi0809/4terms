@@ -157,7 +157,7 @@ export interface WorkspaceChange {
 
 const CHANGE_DEBOUNCE_MS = 150
 const MAX_LISTED_CHANGES = 300
-const GIT_STATE_PATH = /^(HEAD|index|packed-refs|MERGE_HEAD|refs\/.*)$/
+const GIT_STATE_PATH = /^(HEAD|index|packed-refs|MERGE_HEAD|CHERRY_PICK_HEAD|rebase-merge|rebase-apply|refs\/.*)$/
 
 export class WorkspaceWatcher {
   private readonly watchers: fs.FSWatcher[] = []

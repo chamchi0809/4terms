@@ -150,6 +150,7 @@ const en = {
   noCommits: 'No commits yet',
   filesPlaceholder: 'Go to file — type > for commands',
   commandsPlaceholder: 'Run a command',
+  gitBusy: 'Another Git operation is running',
   noMatches: 'No match',
   goToFile: 'Go to file',
   showCommands: 'Command palette',
@@ -162,6 +163,21 @@ const en = {
   panelToKind: 'Focused panel: {0}',
   diffWorking: 'changes',
   diffStaged: 'staged',
+  menuFile: 'File',
+  menuEdit: 'Edit',
+  menuView: 'View',
+  menuGo: 'Go',
+  openRecent: 'Open recent',
+  closeWindow: 'Close window',
+  quit: 'Quit',
+  undo: 'Undo',
+  redo: 'Redo',
+  cut: 'Cut',
+  copy: 'Copy',
+  paste: 'Paste',
+  selectAll: 'Select all',
+  toggleFullScreen: 'Toggle full screen',
+  toggleDevTools: 'Toggle developer tools',
 }
 
 const ko: typeof en = {
@@ -316,6 +332,7 @@ const ko: typeof en = {
   noCommits: '커밋이 없습니다',
   filesPlaceholder: '파일로 이동 — > 를 입력하면 명령',
   commandsPlaceholder: '명령 실행',
+  gitBusy: '다른 Git 작업이 진행 중입니다',
   noMatches: '일치하는 항목 없음',
   goToFile: '파일로 이동',
   showCommands: '명령 팔레트',
@@ -328,6 +345,21 @@ const ko: typeof en = {
   panelToKind: '포커스된 패널: {0}',
   diffWorking: '변경',
   diffStaged: '스테이지됨',
+  menuFile: '파일',
+  menuEdit: '편집',
+  menuView: '보기',
+  menuGo: '이동',
+  openRecent: '최근 폴더 열기',
+  closeWindow: '창 닫기',
+  quit: '종료',
+  undo: '실행 취소',
+  redo: '다시 실행',
+  cut: '잘라내기',
+  copy: '복사',
+  paste: '붙여넣기',
+  selectAll: '모두 선택',
+  toggleFullScreen: '전체 화면 전환',
+  toggleDevTools: '개발자 도구 전환',
 }
 
 export type MessageKey = keyof typeof en
@@ -336,8 +368,12 @@ const isKorean = window.hostBridge.locale.toLowerCase().startsWith('ko')
 const table: typeof en = isKorean ? ko : en
 document.documentElement.lang = isKorean ? 'ko' : 'en'
 
-export function t(key: MessageKey, ...args: Array<string | number>): string {
-  let s = table[key]
-  for (let i = 0; i < args.length; i++) s = s.replace(`{${i}}`, () => String(args[i]))
-  return s
-}
+type Arguments = Array<string | number>
+
+const format = (text: string, args: Arguments): string =>
+  args.reduce<string>((result, arg, index) => result.replace(`{${index}}`, () => String(arg)), text)
+
+export const t = (key: MessageKey, ...args: Arguments): string => format(table[key], args)
+
+/** Command names stay English in every locale. */
+export const english = (key: MessageKey, ...args: Arguments): string => format(en[key], args)

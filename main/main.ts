@@ -40,10 +40,18 @@ function persistOpenFolders(): void {
 }
 
 const hooks: WorkspaceWindowHooks = {
-  runAppCommand(command, source) {
+  runAppCommand(command, source, action) {
     if (command === 'openFolder') void chooseFolder(source)
-    else if (command === 'newWindow') openWindow(null)
+    else if (command === 'openFolderPath') {
+      if (action && fs.statSync(action, { throwIfNoEntry: false })?.isDirectory()) {
+        openFolder(action, source)
+      }
+    } else if (command === 'newWindow') openWindow(null)
     else if (command === 'closeWindow') source.window.close()
+    else if (command === 'quit') app.quit()
+    else if (command === 'openRecent') {
+      if (action && storage.settings.recentFolders.includes(action)) openFolder(action, source)
+    }
     else return false
     return true
   },
@@ -70,6 +78,7 @@ function openWindow(folder: string | null): WorkspaceWindow {
     storage.updateSettings({ recentFolders: [folder, ...others].slice(0, MAX_RECENT_FOLDERS) })
     app.addRecentDocument(folder)
     buildMenu()
+    for (const each of workspaceWindows) each.postRecentFolders()
   }
   persistOpenFolders()
   return opened
@@ -101,14 +110,18 @@ function runMenuCommand(command: string): void {
 }
 
 function buildMenu(): void {
+  // elsewhere the menus live in the page: renderer/menuBar.ts
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null)
+    return
+  }
   const item = (label: string, command: string): MenuItemConstructorOptions => {
     const binding = KEYBINDINGS.find((candidate) => candidate.command === command)
-    const isMac = process.platform === 'darwin'
     return {
       label,
       click: () => runMenuCommand(command),
       // scoped chords: a menu accelerator would fire even when out of scope
-      ...(binding && (binding.scope !== 'file' || !isMac)
+      ...(binding && binding.scope !== 'file'
         ? { accelerator: binding.accelerator, registerAccelerator: false }
         : {}),
     }
@@ -123,7 +136,7 @@ function buildMenu(): void {
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      { role: 'appMenu' },
       {
         label: message('menuFile'),
         submenu: [
@@ -147,7 +160,6 @@ function buildMenu(): void {
             accelerator: 'CmdOrCtrl+Shift+W',
             click: () => runMenuCommand('closeWindow'),
           },
-          ...(process.platform === 'darwin' ? [] : [{ role: 'quit' as const }]),
         ],
       },
       { label: message('menuEdit'), role: 'editMenu' },
@@ -177,8 +189,9 @@ function buildMenu(): void {
 
 function folderArgument(argv: string[], workingDirectory: string): string | null {
   const positional = argv.slice(1).filter((argument) => !argument.startsWith('-'))
-  // `electron .`: the first one is the app itself
-  for (const argument of positional.slice(app.isPackaged ? 0 : 1)) {
+  // `electron .`: the first one is the app itself. app.isPackaged would not do:
+  // it is also true for the npm install's renamed 4terms.exe
+  for (const argument of positional.slice(process.defaultApp ? 1 : 0)) {
     const folder = path.resolve(workingDirectory, argument)
     if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return folder
   }

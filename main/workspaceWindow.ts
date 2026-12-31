@@ -1,15 +1,16 @@
 import { execFile } from 'child_process'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
-import { BrowserWindow, Notification, clipboard, dialog, shell } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, shell } from 'electron'
 import { findKeybinding } from '../shared/keybindings'
 import type { PanelFocus } from '../shared/keybindings'
 import type { HostRequests, HostResponse, NoticeAction, PromptRequest } from '../shared/protocol'
 import { ActionsHost } from './actionsHost'
 import { BrowserProxyManager } from './browserProxy'
 import { checkEmbeddable } from './embeddable'
-import { GitRepository } from './git'
+import { GitRepository, cloneRepository, gitLog, initRepository } from './git'
 import { killProcess, readListeningPorts } from './listeningPorts'
 import { message, systemLocale } from './messages'
 import type { Launcher, Storage } from './storage'
@@ -18,6 +19,16 @@ import { WorkspaceFiles, WorkspaceWatcher } from './workspaceFiles'
 
 const APP_NAME = '4terms'
 const PAGE_PATH = path.join(__dirname, 'index.html')
+// colors and height match --tt-ink, --tt-paper and the top bar in media/canvas.css
+const TITLE_BAR_OVERLAY = { color: '#07070a', symbolColor: '#ecebe6', height: 40 }
+const EDIT_KEYS: Record<string, string> = {
+  undo: 'Z',
+  redo: 'Y',
+  cut: 'X',
+  copy: 'C',
+  paste: 'V',
+  selectAll: 'A',
+}
 const PACKAGE_FILE = /(^|\/)package\.json$/
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/
 const MAX_PACKAGES = 200
@@ -30,7 +41,7 @@ type RequestHandlers = {
 
 export interface WorkspaceWindowHooks {
   /** Commands that belong to the app, not to one page. */
-  runAppCommand(command: string, source: WorkspaceWindow): boolean
+  runAppCommand(command: string, source: WorkspaceWindow, action?: string): boolean
   onClosed(source: WorkspaceWindow): void
   onCloseCancelled(): void
 }
@@ -75,7 +86,9 @@ export class WorkspaceWindow {
       show: false,
       title: this.title(),
       backgroundColor: '#07070a',
-      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+      icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+      titleBarOverlay: process.platform === 'darwin' ? false : TITLE_BAR_OVERLAY,
       trafficLightPosition: { x: 10, y: 12 },
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -87,6 +100,15 @@ export class WorkspaceWindow {
       },
     })
 
+    // a pinned icon would otherwise start Electron without the app path
+    if (process.platform === 'win32' && process.defaultApp) {
+      this.window.setAppDetails({
+        appId: `electron.app.${APP_NAME}`, // Electron's default, which notifications use
+        appIconPath: path.join(__dirname, 'icon.ico'),
+        relaunchCommand: `"${process.execPath}" "${app.getAppPath()}"`,
+        relaunchDisplayName: APP_NAME,
+      })
+    }
     const post = (payload: unknown): void => this.post(payload)
     this.files = new WorkspaceFiles(folder)
     this.git = folder
@@ -189,8 +211,29 @@ export class WorkspaceWindow {
   }
 
   runCommand(command: string, action?: string): void {
-    if (this.hooks.runAppCommand(command, this)) return
+    if (this.hooks.runAppCommand(command, this, action)) return
+    if (command === 'toggleFullScreen') {
+      this.window.setFullScreen(!this.window.isFullScreen())
+      return
+    }
+    if (command === 'toggleDevTools') {
+      this.window.webContents.toggleDevTools()
+      return
+    }
+    if (command === 'edit') {
+      this.pressEditKey(action)
+      return
+    }
     this.post({ type: 'command', command, action })
+  }
+
+  // Monaco ignores webContents.undo() and friends, but handles the real chord
+  private pressEditKey(action = ''): void {
+    const keyCode = EDIT_KEYS[action]
+    if (!keyCode) return
+    for (const type of ['keyDown', 'keyUp'] as const) {
+      this.window.webContents.sendInputEvent({ type, keyCode, modifiers: ['control'] })
+    }
   }
 
   post(payload: unknown): void {
@@ -278,6 +321,48 @@ export class WorkspaceWindow {
       'git.switchBranch': (branch) => git().switchBranch(branch),
       'git.createBranch': (name) => git().createBranch(name),
       'git.sync': (operation) => git().sync(operation),
+      'git.context': async () =>
+        (await this.git?.context()) ?? {
+          hasFolder: false,
+          root: null,
+          isClosed: false,
+          operations: [],
+          parentRepository: null,
+          unsafeRepository: null,
+        },
+      'git.run': (args, input) => git().run(args, input),
+      'git.repositoryPath': (filePath) => git().repositoryPath(files.absolutePath(filePath)),
+      'git.panelPath': async (repositoryPath) =>
+        files.panelPath(await git().absolutePath(repositoryPath)),
+      'git.changesSince': (revision) => git().changesSince(revision),
+      'git.lineChanges': (source, filePath, originalPath) =>
+        git().lineChanges(source, filePath, originalPath),
+      'git.writeIndex': (filePath, content) => git().writeIndex(filePath, content),
+      'git.blame': (filePath, content) => git().blame(files.absolutePath(filePath), content),
+      'git.clone': (url, parentFolder, isRecursive) =>
+        cloneRepository(url, parentFolder, isRecursive),
+      'git.init': async (folder) => {
+        const target = folder ?? this.folder
+        if (!target) throw new Error('No folder is open')
+        await initRepository(target)
+      },
+      'git.setClosed': (isClosed) => {
+        git().isClosed = isClosed
+      },
+      'git.openLog': async () => {
+        const filePath = path.join(os.tmpdir(), '4terms-logs', `git-${process.pid}.log`)
+        await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
+        await fs.promises.writeFile(filePath, gitLog())
+        this.post({ type: 'openFile', filePath })
+      },
+      'dialog.pickFolder': async (buttonLabel) => {
+        const { filePaths } = await dialog.showOpenDialog(this.window, {
+          buttonLabel,
+          defaultPath: this.folder ? path.dirname(this.folder) : undefined,
+          properties: ['openDirectory', 'createDirectory'],
+        })
+        return filePaths[0] ?? null
+      },
     }
   }
 
@@ -292,6 +377,7 @@ export class WorkspaceWindow {
           document: this.storage.readWorkspace(this.folder).document,
           settings: this.launcherSettings(),
         })
+        this.postRecentFolders()
         this.post({ type: 'fullScreen', isFullScreen: this.window.isFullScreen() })
         this.schedulePackages()
         break
@@ -311,7 +397,7 @@ export class WorkspaceWindow {
         this.window.close()
         break
       case 'runCommand':
-        this.runCommand(String(payload.command))
+        this.runCommand(String(payload.command), payload.action)
         break
       case 'prompt.response':
         this.promptWaiters.get(payload.requestId)?.(payload.value ?? null)
@@ -335,10 +421,10 @@ export class WorkspaceWindow {
         await this.openDroppedFile(payload.uris, String(payload.panelId))
         break
       case 'clipboard.write':
-        clipboard.writeText(String(payload.text ?? ''))
+        await clipboard.writeText(String(payload.text ?? ''))
         break
       case 'clipboard.read':
-        this.post({ type: 'clipboard.text', id: payload.id, text: clipboard.readText() })
+        await this.pasteInto(payload.id)
         break
       case 'openExternal':
         openExternally(payload.url)
@@ -414,6 +500,21 @@ export class WorkspaceWindow {
         this.terminals.kill(payload.id)
         break
     }
+  }
+
+  private async pasteInto(id: string): Promise<void> {
+    const text = await clipboard.readText()
+    if (text) {
+      this.post({ type: 'clipboard.text', id, text })
+      return
+    }
+    const items = await clipboard.read()
+    const hasImage = items.some((item) => item.types.some((type) => type.startsWith('image/')))
+    if (hasImage) this.terminals.pasteImage(id)
+  }
+
+  postRecentFolders(): void {
+    this.post({ type: 'recentFolders', folders: this.storage.settings.recentFolders })
   }
 
   private launcherSettings(): object {

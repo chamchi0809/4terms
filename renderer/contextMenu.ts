@@ -5,16 +5,22 @@ export interface MenuItem {
   /** Absent: a group label. */
   onSelect?: () => void
   tooltip?: string
+  shortcut?: string
   depth?: number
   isDanger?: boolean
 }
 
 let closeOpenMenu: (() => void) | null = null
 
+export function closeContextMenu(): void {
+  closeOpenMenu?.()
+}
+
 export function openContextMenu(
   anchor: HTMLElement | { x: number; y: number },
   items: MenuItem[],
   maxHeight?: number,
+  menuBar?: { element: HTMLElement; onClose: () => void },
 ): void {
   closeOpenMenu?.()
   const menu = createElement('div', 'context-menu')
@@ -26,9 +32,11 @@ export function openContextMenu(
     window.removeEventListener('blur', close)
     menu.remove()
     closeOpenMenu = null
+    menuBar?.onClose()
   }
   const onOutsidePress = (event: MouseEvent): void => {
-    if (!menu.contains(event.target as Node)) close()
+    const target = event.target as Node
+    if (!menu.contains(target) && !menuBar?.element.contains(target)) close()
   }
   const onKey = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return
@@ -44,6 +52,7 @@ export function openContextMenu(
       ? createElement('button', 'context-menu-item', item.label)
       : createElement('div', 'context-menu-label', item.label)
     if (item.depth) row.style.paddingLeft = `${10 + item.depth * 12}px`
+    if (item.shortcut) row.append(createElement('span', 'context-menu-shortcut', item.shortcut))
     if (item.tooltip) row.title = item.tooltip
     row.classList.toggle('is-danger', !!item.isDanger)
     if (onSelect) {
@@ -55,11 +64,17 @@ export function openContextMenu(
     }
     menu.appendChild(row)
   }
+  // edit commands act on whatever had focus
+  if (menuBar) menu.addEventListener('mousedown', (event) => event.preventDefault())
   document.body.appendChild(menu)
   if (maxHeight) menu.style.maxHeight = `${maxHeight}px`
 
   const bounds = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : null
-  const left = bounds ? bounds.right - menu.offsetWidth : (anchor as { x: number }).x
+  const left = !bounds
+    ? (anchor as { x: number }).x
+    : menuBar
+      ? bounds.left
+      : bounds.right - menu.offsetWidth
   const top = bounds ? bounds.bottom + 4 : (anchor as { y: number }).y
   menu.style.left = `${Math.max(4, Math.min(left, window.innerWidth - menu.offsetWidth - 4))}px`
   menu.style.top = `${Math.max(4, Math.min(top, window.innerHeight - menu.offsetHeight - 4))}px`

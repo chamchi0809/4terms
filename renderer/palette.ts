@@ -11,6 +11,21 @@ export interface PaletteCommand {
   run: () => void
 }
 
+export interface PaletteChoice<Value = string> {
+  label: string
+  note?: string
+  value: Value
+}
+
+interface Prompt {
+  placeholder: string
+  initialValue?: string
+  isRequired?: boolean
+  choices?: PaletteChoice<unknown>[]
+  /** Gets the typed text, or the index of the picked choice. */
+  respond: (answer: string | number | null) => void
+}
+
 interface PaletteRow {
   text: string
   positions: number[]
@@ -51,7 +66,7 @@ export class Palette {
   private selectedIndex = 0
   private files: string[] | null = null
   private readonly recentFiles: string[] = []
-  private prompt: PromptRequest | null = null
+  private prompt: Prompt | null = null
   private previouslyFocused: HTMLElement | null = null
 
   constructor(
@@ -100,11 +115,42 @@ export class Palette {
   }
 
   openPrompt(request: PromptRequest): void {
-    this.show(request.initialValue ?? '', request)
-    if (!request.choices) this.input.select()
+    const { requestId, choices } = request
+    this.startPrompt({
+      ...request,
+      choices: choices?.map((choice) => ({ label: choice, value: choice })),
+      respond: (answer) => {
+        const value = typeof answer === 'number' ? (choices?.[answer] ?? null) : answer
+        window.hostBridge.send({ type: 'prompt.response', requestId, value })
+      },
+    })
   }
 
-  private show(value: string, prompt: PromptRequest | null = null): void {
+  ask(prompt: Omit<Prompt, 'choices' | 'respond'>): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.startPrompt({ ...prompt, respond: (answer) => resolve(answer as string | null) })
+    })
+  }
+
+  pick<Value>(
+    placeholder: string,
+    choices: PaletteChoice<Value>[],
+  ): Promise<PaletteChoice<Value> | null> {
+    return new Promise((resolve) => {
+      this.startPrompt({
+        placeholder,
+        choices,
+        respond: (answer) => resolve(typeof answer === 'number' ? choices[answer] : null),
+      })
+    })
+  }
+
+  private startPrompt(prompt: Prompt): void {
+    this.show(prompt.initialValue ?? '', prompt)
+    if (!prompt.choices) this.input.select()
+  }
+
+  private show(value: string, prompt: Prompt | null = null): void {
     const wasOpen = this.backdrop.isConnected
     if (this.prompt) this.answer(null)
     this.prompt = prompt
@@ -119,10 +165,10 @@ export class Palette {
     this.update()
   }
 
-  private answer(value: string | null): void {
-    if (!this.prompt) return
-    window.hostBridge.send({ type: 'prompt.response', requestId: this.prompt.requestId, value })
+  private answer(value: string | number | null): void {
+    const { prompt } = this
     this.prompt = null
+    prompt?.respond(value)
   }
 
   close(): void {
@@ -142,10 +188,12 @@ export class Palette {
   }
 
   private promptRows(query: string): PaletteRow[] {
-    return (this.prompt?.choices ?? []).flatMap((choice) => {
-      const match = fuzzyMatch(query, choice)
+    return (this.prompt?.choices ?? []).flatMap(({ label, note }, index) => {
+      const match = fuzzyMatch(query, label)
       if (!match) return []
-      return [{ text: choice, positions: match.positions, onAccept: () => this.answer(choice) }]
+      return [
+        { text: label, note, positions: match.positions, onAccept: () => this.answer(index) },
+      ]
     })
   }
 

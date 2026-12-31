@@ -1,6 +1,8 @@
 import { describeAccelerator } from '../shared/keybindings'
-import type { FileReadResult } from '../shared/protocol'
+import type { LineRange } from '../shared/lineChanges'
+import type { DiffSource, FileReadResult } from '../shared/protocol'
 import { decodeDiffTab } from '../shared/protocol'
+import { BlameView } from './blame'
 import { openContextMenu } from './contextMenu'
 import { createReadOnlyModel } from './documents'
 import type { Documents } from './documents'
@@ -43,11 +45,16 @@ interface LoadedDiff {
 export function tabTitle(tab: string): string {
   const diff = decodeDiffTab(tab)
   if (!diff) return fileBaseName(tab)
-  const side =
-    diff.source === 'commit'
-      ? String(diff.commit).slice(0, 7)
-      : t(diff.source === 'staged' ? 'diffStaged' : 'diffWorking')
-  return `${fileBaseName(diff.path)} (${side})`
+  const commit = String(diff.commit).slice(0, 7)
+  const side: Record<DiffSource, string> = {
+    working: t('diffWorking'),
+    staged: t('diffStaged'),
+    commit,
+    compare: `${commit} ↔`,
+    head: 'HEAD',
+    merge: 'Merge',
+  }
+  return `${fileBaseName(diff.path)} (${side[diff.source]})`
 }
 
 export class FileEditor {
@@ -59,6 +66,7 @@ export class FileEditor {
   private readonly image = createElement('img', '')
   private readonly statusText = createElement('div', 'file-status')
   private editor: monaco.editor.IStandaloneCodeEditor | null = null
+  private blame: BlameView | null = null
   private diffEditor: monaco.editor.IStandaloneDiffEditor | null = null
   private loadedDiff: LoadedDiff | null = null
   private diffRequest = 0
@@ -233,7 +241,8 @@ export class FileEditor {
 
     const diff = tab === null ? null : decodeDiffTab(tab)
     if (this.loadedDiff && this.loadedDiff.tab !== tab) this.releaseDiff()
-    if (tab === null || diff) this.editor?.setModel(null)
+    const isHeadShown = diff?.source === 'head' && !isNewTab
+    if ((tab === null || diff) && !isHeadShown) this.editor?.setModel(null)
 
     if (tab === null) {
       const { platform } = window.hostBridge
@@ -284,7 +293,25 @@ export class FileEditor {
       model: null,
       overflowWidgetsDomNode: OVERFLOW_HOST,
     })
+    if (!this.blame) {
+      this.blame = new BlameView(this.editor, () =>
+        this.shownTab && !decodeDiffTab(this.shownTab) ? this.shownTab : null,
+      )
+      this.element.append(this.blame.element)
+    }
     return this.editor
+  }
+
+  /** Caret and selection lines in the focused text, or the changed side of a diff. */
+  selectedLines(): LineRange[] {
+    const editor = this.diffHost.hidden ? this.editor : this.diffEditor?.getModifiedEditor()
+    return (editor?.getSelections() ?? []).map((selection) => {
+      const endsBeforeLine = selection.endColumn === 1 && !selection.isEmpty()
+      return {
+        start: selection.startLineNumber - 1,
+        end: selection.endLineNumber - (endsBeforeLine ? 1 : 0),
+      }
+    })
   }
 
   private releaseDiff(): void {
@@ -327,6 +354,14 @@ export class FileEditor {
     const { loadedDiff } = this
     const diff = loadedDiff && decodeDiffTab(loadedDiff.tab)
     if (!loadedDiff || !diff) return
+    if (diff.source === 'head') {
+      this.showOnly(this.editorHost)
+      const editor = this.ensureEditor()
+      if (editor.getModel() !== loadedDiff.original) editor.setModel(loadedDiff.original)
+      editor.updateOptions({ readOnly: true, readOnlyMessage: { value: t('fileReadOnly') } })
+      this.applyPendingFocus()
+      return
+    }
     let { modified } = loadedDiff
     let isReadOnly = true
     if (!modified) {
@@ -364,11 +399,13 @@ export class FileEditor {
   }
 
   onRepositoryChanged(): void {
+    this.blame?.onRepositoryChanged()
     const { shownTab } = this
     const diff = shownTab ? decodeDiffTab(shownTab) : null
     if (!shownTab || !diff || diff.source === 'commit') return
     // the deleted-file placeholder: the file may be back
-    if (diff.source === 'working' && this.loadedDiff?.modified) this.releaseDiff()
+    const isWorkingTree = ['working', 'compare', 'merge'].includes(diff.source)
+    if (isWorkingTree && this.loadedDiff?.modified) this.releaseDiff()
     void this.loadDiff(shownTab)
   }
 
@@ -396,6 +433,7 @@ export class FileEditor {
   dispose(): void {
     this.unsubscribe()
     this.releaseDiff()
+    this.blame?.dispose()
     this.editor?.dispose()
     this.diffEditor?.dispose()
   }

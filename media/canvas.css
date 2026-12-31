@@ -173,6 +173,37 @@ body.is-mac:not(.is-full-screen) .toolbar {
   padding-left: 72px;
 }
 
+body:not(.is-mac, .is-full-screen) .toolbar {
+  /* room for the window controls */
+  padding-right: calc(
+    100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px
+  );
+}
+
+/* presses on a drag region never reach the page, so the menu would stay open */
+body:has(> .context-menu) :is(.toolbar, .toolbar-sep, .space-dots) {
+  -webkit-app-region: no-drag !important;
+}
+
+.menu-bar {
+  display: flex;
+  flex: none;
+  margin-right: 4px;
+}
+
+.menu-bar-item {
+  height: 24px;
+  padding: 0 8px;
+  border-color: transparent;
+  white-space: nowrap;
+}
+
+.menu-bar-item.is-open,
+.menu-bar-item.is-open:hover {
+  background: var(--tt-blue);
+  color: var(--tt-ink);
+}
+
 .workbench {
   display: flex;
   flex: 1 1 auto;
@@ -879,6 +910,12 @@ body.is-mac:not(.is-full-screen) .toolbar {
 .context-menu-item:hover {
   background: var(--tt-blue) !important;
   color: var(--tt-ink) !important;
+}
+
+.context-menu-shortcut {
+  float: right;
+  margin-left: 24px;
+  opacity: 0.6;
 }
 
 .context-menu-label {
@@ -2068,4 +2105,18 @@ body.is-resizing-sidebar {
 .workbench-hover-container {
   border-radius: 0 !important;
   box-shadow: none !important;
+}
+
+.blame-inline {
+  color: var(--tt-muted) !important;
+}
+
+.blame-bar {
+  flex: none;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-top: 1px solid var(--tt-line, var(--tt-muted));
+  color: var(--tt-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

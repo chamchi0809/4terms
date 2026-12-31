@@ -99,6 +99,9 @@ function copyStaticFiles() {
   fs.rmSync(outputDirectory, { recursive: true, force: true })
   fs.mkdirSync(outputDirectory, { recursive: true })
   fs.copyFileSync(path.join(__dirname, 'renderer/index.html'), path.join(outputDirectory, 'index.html'))
+  for (const icon of ['icon.png', 'icon.ico']) {
+    fs.copyFileSync(path.join(__dirname, 'media', icon), path.join(outputDirectory, icon))
+  }
   writeFileIcons()
 }
 

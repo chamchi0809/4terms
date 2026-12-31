@@ -1,3 +1,5 @@
+import type { LineChange } from './lineChanges'
+
 export interface DirectoryEntry {
   name: string
   /** Workspace-relative, '/'-separated. */
@@ -59,7 +61,12 @@ export interface GitHistory {
   branches: GitBranch[]
 }
 
-export type DiffSource = 'working' | 'staged' | 'commit'
+/**
+ * compare: `commit` against the working tree; head: the HEAD version alone;
+ * merge: the incoming side against the conflicted working-tree file.
+ */
+const DIFF_SOURCES = ['working', 'staged', 'commit', 'compare', 'head', 'merge'] as const
+export type DiffSource = (typeof DIFF_SOURCES)[number]
 
 export interface DiffTab {
   source: DiffSource
@@ -74,6 +81,30 @@ export interface DiffSides {
   /** null: the working-tree file itself, loaded as an editable document. */
   modified: string | null
   isBinary: boolean
+}
+
+export interface GitContext {
+  hasFolder: boolean
+  /** Absolute repository root. */
+  root: string | null
+  isClosed: boolean
+  operations: Array<'merge' | 'rebase' | 'cherryPick'>
+  /** Set when the repository root is above the opened folder. */
+  parentRepository: string | null
+  /** Git refuses it until it is listed in safe.directory. */
+  unsafeRepository: string | null
+}
+
+export interface GitLineChanges {
+  original: string
+  modified: string
+  changes: LineChange[]
+}
+
+export interface GitBlame {
+  commits: Record<string, { author: string; authoredAt: number; subject: string }>
+  /** Commit hash of each line. */
+  lines: string[]
 }
 
 export type GitSyncOperation = 'fetch' | 'pull' | 'push'
@@ -107,6 +138,23 @@ export interface HostRequests {
   'git.switchBranch'(branch: GitBranch): void
   'git.createBranch'(name: string): void
   'git.sync'(operation: GitSyncOperation): void
+  'git.context'(): GitContext
+  /** Runs in the repository root; resolves to stdout. */
+  'git.run'(args: string[], input?: string): string
+  /** null outside the repository. */
+  'git.repositoryPath'(filePath: string): string | null
+  /** Path a file panel uses for a repository-relative one. */
+  'git.panelPath'(repositoryPath: string): string
+  'git.changesSince'(revision: string): GitChange[]
+  'git.lineChanges'(source: 'working' | 'staged', path: string, originalPath?: string): GitLineChanges
+  'git.writeIndex'(path: string, content: string): void
+  'git.blame'(filePath: string, content: string): GitBlame
+  /** Resolves to the created folder. */
+  'git.clone'(url: string, parentFolder: string, isRecursive: boolean): string
+  'git.init'(folder: string | null): void
+  'git.setClosed'(isClosed: boolean): void
+  'git.openLog'(): void
+  'dialog.pickFolder'(buttonLabel: string): string | null
 }
 
 export type HostRequestResult<Method extends keyof HostRequests> = ReturnType<HostRequests[Method]>
@@ -148,12 +196,15 @@ export function encodeDiffTab(diff: DiffTab): string {
   return DIFF_PREFIX + parameters.toString()
 }
 
+const isDiffSource = (value: string | null): value is DiffSource =>
+  (DIFF_SOURCES as readonly (string | null)[]).includes(value)
+
 export function decodeDiffTab(tab: string): DiffTab | null {
   if (!tab.startsWith(DIFF_PREFIX)) return null
   const parameters = new URLSearchParams(tab.slice(DIFF_PREFIX.length))
   const source = parameters.get('source')
   const path = parameters.get('path')
-  if (!path || (source !== 'working' && source !== 'staged' && source !== 'commit')) return null
+  if (!path || !isDiffSource(source)) return null
   return {
     source,
     path,

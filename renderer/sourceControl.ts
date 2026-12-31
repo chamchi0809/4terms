@@ -78,8 +78,20 @@ export class SourceControlView implements SidebarView {
     this.messageInput.focus()
   }
 
-  private async run(operation: () => Promise<unknown>): Promise<boolean> {
-    if (this.isBusy) return false
+  get message(): string {
+    return this.messageInput.value
+  }
+
+  set message(message: string) {
+    this.messageInput.value = message
+    this.syncCommitButton()
+  }
+
+  async run(operation: () => Promise<unknown>): Promise<boolean> {
+    if (this.isBusy) {
+      showNotice('info', t('gitBusy'))
+      return false
+    }
     this.setBusy(true)
     try {
       await operation()
@@ -129,7 +141,7 @@ export class SourceControlView implements SidebarView {
     this.syncCommitButton()
   }
 
-  private async discard(changes: GitChange[]): Promise<void> {
+  async discard(changes: GitChange[]): Promise<void> {
     const choice = await confirmDialog(
       changes.length === 1
         ? t('discardConfirm', fileBaseName(changes[0].path))
@@ -231,7 +243,7 @@ export class SourceControlView implements SidebarView {
     ]
   }
 
-  private openChange(section: Section, change: GitChange, isPreview: boolean): void {
+  openChange(section: Section, change: GitChange, isPreview: boolean): void {
     // conflict markers are resolved in the file itself
     if (section === 'conflicts') {
       this.navigator.open(change.filePath, { isPreview })

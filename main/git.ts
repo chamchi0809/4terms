@@ -1,17 +1,23 @@
 import { spawn } from 'child_process'
+import * as fs from 'fs'
 import * as path from 'path'
 import type {
   DiffSides,
   DiffTab,
+  GitBlame,
   GitBranch,
   GitChange,
+  GitContext,
   GitHistory,
+  GitLineChanges,
   GitStatus,
   GitSyncOperation,
 } from '../shared/protocol'
+import { parseLineChanges } from '../shared/lineChanges'
 import {
   BRANCH_FORMAT,
   LOG_FORMAT,
+  parseBlame,
   parseBranches,
   parseLog,
   parseNameStatus,
@@ -21,7 +27,20 @@ import { looksBinary } from './workspaceFiles'
 
 const HISTORY_LIMIT = 300
 
+const MAX_LOG_ENTRIES = 2000
+const log: string[] = []
+
+export const gitLog = (): string => log.join('\n')
+
+function record(cwd: string, args: string[], startedAt: number, error = ''): void {
+  const text = `${new Date(startedAt).toISOString()} [${cwd}] git ${args.join(' ')} [${Date.now() - startedAt}ms]`
+  // user:token@host
+  log.push((error ? `${text}\n${error}` : text).replace(/:\/\/[^/@\s]+@/g, '://***@'))
+  if (log.length > MAX_LOG_ENTRIES) log.splice(0, log.length - MAX_LOG_ENTRIES)
+}
+
 export function runGit(cwd: string, args: string[], input?: string): Promise<Buffer> {
+  const startedAt = Date.now()
   return new Promise((resolve, reject) => {
     const child = spawn('git', ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], {
       cwd,
@@ -33,6 +52,10 @@ export function runGit(cwd: string, args: string[], input?: string): Promise<Buf
         // no tty: a credential or editor prompt would hang forever
         GIT_TERMINAL_PROMPT: '0',
         GIT_MERGE_AUTOEDIT: 'no',
+        GIT_EDITOR: 'true',
+        // error texts are matched, and paths stay UTF-8
+        LC_ALL: 'en_US.UTF-8',
+        LANGUAGE: 'en',
       },
     })
     const output: Buffer[] = []
@@ -41,8 +64,9 @@ export function runGit(cwd: string, args: string[], input?: string): Promise<Buf
     child.stderr.on('data', (chunk: Buffer) => errors.push(chunk))
     child.on('error', reject)
     child.on('close', (exitCode) => {
-      if (exitCode === 0) return resolve(Buffer.concat(output))
       const detail = Buffer.concat(errors).toString('utf8').trim()
+      record(cwd, args, startedAt, detail)
+      if (exitCode === 0) return resolve(Buffer.concat(output))
       // `git commit` with nothing to do explains itself on stdout
       reject(new Error(detail || Buffer.concat(output).toString('utf8').trim() || `git ${args[0]}: exit ${exitCode}`))
     })
@@ -51,7 +75,52 @@ export function runGit(cwd: string, args: string[], input?: string): Promise<Buf
   })
 }
 
+const isMissing = async (filePath: string): Promise<boolean> =>
+  fs.promises.access(filePath).then(
+    () => false,
+    () => true,
+  )
+
+/** Text that survives a decode and encode round trip. */
+function exactText(bytes: Buffer): string {
+  const text = bytes.toString('utf8')
+  if (!Buffer.from(text, 'utf8').equals(bytes)) throw new Error('The file is not UTF-8 text.')
+  return text
+}
+
+export async function cloneRepository(
+  url: string,
+  parentFolder: string,
+  isRecursive: boolean,
+): Promise<string> {
+  const name =
+    url
+      .replace(/[\\/]+$/, '')
+      .replace(/^.*[\\/:]/, '')
+      .replace(/\.git$/, '') || 'repository'
+  let target = path.join(parentFolder, name)
+  for (let suffix = 1; !(await isMissing(target)); suffix++) {
+    target = path.join(parentFolder, `${name}-${suffix}`)
+  }
+  await runGit(parentFolder, [
+    'clone',
+    ...(isRecursive ? ['--recursive'] : []),
+    '--',
+    url,
+    target,
+  ])
+  return target
+}
+
+export async function initRepository(folder: string): Promise<void> {
+  const configured = await runGit(folder, ['config', '--get', 'init.defaultBranch']).catch(() => '')
+  await runGit(folder, ['init', '-b', configured.toString().trim() || 'main'])
+}
+
 export class GitRepository {
+  /** Hidden from the UI by "Close Repository"; nothing on disk changes. */
+  isClosed = false
+
   constructor(
     private readonly workspaceFolder: string,
     private readonly trashFile: (absolutePath: string) => Promise<void>,
@@ -95,7 +164,7 @@ export class GitRepository {
   }
 
   async status(): Promise<GitStatus | null> {
-    const root = await this.root()
+    const root = this.isClosed ? null : await this.root()
     if (!root) return null
     const parsed = parseStatus(
       (
@@ -154,7 +223,7 @@ export class GitRepository {
   }
 
   async history(): Promise<GitHistory | null> {
-    if (!(await this.root())) return null
+    if (this.isClosed || !(await this.root())) return null
     const branches = parseBranches(
       await this.text(['for-each-ref', `--format=${BRANCH_FORMAT}`, 'refs/heads', 'refs/remotes']),
     )
@@ -200,18 +269,144 @@ export class GitRepository {
 
   async diffSides(diff: DiffTab): Promise<DiffSides> {
     const originalPath = diff.originalPath ?? diff.path
-    const originalRevision =
-      diff.source === 'commit' ? `${diff.commit}^` : diff.source === 'staged' ? 'HEAD' : ''
+    const commit = String(diff.commit)
+    const originalRevision = {
+      working: '',
+      staged: 'HEAD',
+      commit: `${commit}^`,
+      compare: commit,
+      head: 'HEAD',
+      merge: ':3',
+    }[diff.source]
     const original = await this.blob(originalRevision, originalPath)
-    const modified =
-      diff.source === 'working'
-        ? null
-        : await this.blob(diff.source === 'commit' ? String(diff.commit) : '', diff.path)
+    const modified = {
+      working: () => null,
+      staged: () => this.blob('', diff.path),
+      commit: () => this.blob(commit, diff.path),
+      compare: () => null,
+      head: () => original,
+      merge: () => null,
+    }
+    return this.sidesOf(original, await modified[diff.source]())
+  }
+
+  private sidesOf(original: Buffer, modified: Buffer | null): DiffSides {
     return {
       original: original.toString('utf8'),
       modified: modified?.toString('utf8') ?? null,
       isBinary: looksBinary(original) || (modified !== null && looksBinary(modified)),
     }
+  }
+
+  async context(): Promise<GitContext> {
+    const context: GitContext = {
+      hasFolder: true,
+      root: await this.root(),
+      isClosed: this.isClosed,
+      operations: [],
+      parentRepository: null,
+      unsafeRepository: null,
+    }
+    if (!context.root) {
+      const failure = await this.text(['rev-parse', '--git-dir']).catch((error) => String(error))
+      context.unsafeRepository =
+        /dubious ownership in repository at '(.+)'/.exec(failure)?.[1] ?? null
+      return context
+    }
+    if (path.relative(context.root, this.workspaceFolder)) context.parentRepository = context.root
+    const gitDirectory = await this.gitDirectory()
+    const markers = [
+      ['MERGE_HEAD', 'merge'],
+      ['rebase-merge', 'rebase'],
+      ['rebase-apply', 'rebase'],
+      ['CHERRY_PICK_HEAD', 'cherryPick'],
+    ] as const
+    for (const [marker, operation] of markers) {
+      if (gitDirectory && !(await isMissing(path.join(gitDirectory, marker)))) {
+        context.operations.push(operation)
+      }
+    }
+    return context
+  }
+
+  async run(args: string[], input?: string): Promise<string> {
+    const root = (await this.root()) ?? this.workspaceFolder
+    return (await runGit(root, args, input)).toString('utf8')
+  }
+
+  async repositoryPath(absolutePath: string): Promise<string | null> {
+    const relative = path.relative(await this.requireRoot(), absolutePath)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null
+    return relative.split(path.sep).join('/')
+  }
+
+  async absolutePath(repositoryPath: string): Promise<string> {
+    return path.join(await this.requireRoot(), repositoryPath)
+  }
+
+  async changesSince(revision: string): Promise<GitChange[]> {
+    const root = await this.requireRoot()
+    const output = await runGit(root, ['diff', '--name-status', '-z', '-M', revision, '--'])
+    return parseNameStatus(output.toString('utf8')).map(this.withFilePath(root))
+  }
+
+  async lineChanges(
+    source: 'working' | 'staged',
+    filePath: string,
+    originalPath = filePath,
+  ): Promise<GitLineChanges> {
+    const root = await this.requireRoot()
+    const isStaged = source === 'staged'
+    const filter = (await runGit(root, ['check-attr', '-z', 'filter', '--', filePath]))
+      .toString('utf8')
+      .split('\0')[2]
+    if (filter !== 'unspecified' && filter !== 'unset') {
+      throw new Error(`Partial staging does not work on files with a git filter (${filter}).`)
+    }
+    const diff = await runGit(root, [
+      'diff',
+      ...(isStaged ? ['--cached'] : []),
+      '-M',
+      '--unified=0',
+      '--inter-hunk-context=0',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--',
+      ...new Set([filePath, originalPath]),
+    ])
+    const [original, modified] = await Promise.all([
+      this.blob(isStaged ? 'HEAD' : '', isStaged ? originalPath : filePath),
+      isStaged ? this.blob('', filePath) : fs.promises.readFile(path.join(root, filePath)),
+    ])
+    return {
+      original: exactText(original),
+      modified: exactText(modified),
+      changes: parseLineChanges(diff.toString('utf8')),
+    }
+  }
+
+  async writeIndex(filePath: string, content: string): Promise<void> {
+    const root = await this.requireRoot()
+    const entry = (await runGit(root, ['ls-files', '-s', '-z', '--', filePath])).toString('utf8')
+    const mode = entry.split(' ')[0]
+    if (!mode) throw new Error(`${filePath} is not in the index.`)
+    const hash = await runGit(root, ['hash-object', '-w', '--no-filters', '--stdin'], content)
+    await runGit(root, [
+      'update-index',
+      '--cacheinfo',
+      `${mode},${hash.toString('utf8').trim()},${filePath}`,
+    ])
+  }
+
+  async blame(absolutePath: string, content: string): Promise<GitBlame> {
+    const root = await this.requireRoot()
+    const filePath = await this.repositoryPath(absolutePath)
+    if (!filePath) return { commits: {}, lines: [] }
+    const args = ['blame', '--porcelain', '--contents', '-', '--', filePath]
+    // untracked files have no blame
+    const output = await runGit(root, args, content).catch(() => '')
+    return parseBlame(output.toString())
   }
 
   async switchBranch(branch: GitBranch): Promise<void> {

@@ -1,4 +1,4 @@
-import type { GitBranch, GitChange, GitChangeCode, GitCommit, GitStatus } from '../shared/protocol'
+import type { GitBlame, GitBranch, GitChange, GitChangeCode, GitCommit, GitStatus } from '../shared/protocol'
 
 type ParsedChange = Omit<GitChange, 'filePath'>
 export type ParsedStatus = Omit<GitStatus, 'conflicts' | 'staged' | 'unstaged'> & {
@@ -93,6 +93,28 @@ export function parseBranches(output: string): GitBranch[] {
       isRemote: ref.startsWith('refs/remotes/'),
       isCurrent: head === '*',
     }))
+}
+
+/** `git blame --porcelain` */
+export function parseBlame(output: string): GitBlame {
+  const blame: GitBlame = { commits: {}, lines: [] }
+  let hash = ''
+  for (const line of output.split('\n')) {
+    if (line.startsWith('\t')) continue
+    const header = /^([0-9a-f]{40,64}) \d+ (\d+)/.exec(line)
+    if (header) {
+      hash = header[1]
+      blame.commits[hash] ??= { author: '', authoredAt: 0, subject: '' }
+      blame.lines[Number(header[2]) - 1] = hash
+      continue
+    }
+    const commit = blame.commits[hash]
+    if (!commit) continue
+    if (line.startsWith('author ')) commit.author = line.slice(7)
+    if (line.startsWith('author-time ')) commit.authoredAt = Number(line.slice(12))
+    if (line.startsWith('summary ')) commit.subject = line.slice(8)
+  }
+  return blame
 }
 
 /** `git diff-tree --name-status -z` */

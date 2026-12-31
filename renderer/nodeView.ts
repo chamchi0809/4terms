@@ -162,6 +162,18 @@ export class CanvasView {
     terminal.runCommand(command)
   }
 
+  /** The terminal holding keyboard focus, not merely the selected panel. */
+  focusedTerminal(): TerminalController | undefined {
+    const id = this.store.getState().focusedNodeId
+    const terminal = id ? this.nodeEls.get(id)?.terminal : undefined
+    return document.activeElement?.closest('.xterm') ? terminal : undefined
+  }
+
+  focusedFileEditor(): FileEditor | undefined {
+    const id = this.store.getState().focusedNodeId
+    return id ? this.nodeEls.get(id)?.fileEditor : undefined
+  }
+
   private focusPanel(id: string): void {
     const node = this.store.getState().nodes[id]
     const el = this.nodeEls.get(id)

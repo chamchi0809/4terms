@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseBranches, parseLog, parseNameStatus, parseStatus } from './gitParse.ts'
+import { parseBlame, parseBranches, parseLog, parseNameStatus, parseStatus } from './gitParse.ts'
 
 const hash = 'a'.repeat(40)
 const status = parseStatus(
@@ -60,4 +60,32 @@ assert.deepEqual(parseNameStatus('M\0a.ts\0R087\0old.ts\0new.ts\0D\0b.ts\0'), [
   { code: 'R', originalPath: 'old.ts', path: 'new.ts' },
   { code: 'D', path: 'b.ts' },
 ])
+
+const other = 'b'.repeat(40)
+assert.deepEqual(
+  parseBlame(
+    [
+      `${hash} 1 1 1`,
+      'author Kim',
+      'author-time 1700000000',
+      'summary first',
+      '\tauthor not a header',
+      `${other} 2 2 1`,
+      'author Lee',
+      'author-time 1700000001',
+      'summary second',
+      '\tx',
+      `${hash} 2 3 1`,
+      '\ty',
+      '',
+    ].join('\n'),
+  ),
+  {
+    commits: {
+      [hash]: { author: 'Kim', authoredAt: 1700000000, subject: 'first' },
+      [other]: { author: 'Lee', authoredAt: 1700000001, subject: 'second' },
+    },
+    lines: [hash, other, hash],
+  },
+)
 console.log('gitParse ok')
