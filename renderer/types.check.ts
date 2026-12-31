@@ -4,7 +4,6 @@ import {
   activeAfterMove,
   activeAfterRemove,
   clampSplit,
-  isLocalUrl,
   normalizeSpaces,
   normalizeUrl,
   packageScripts,
@@ -74,14 +73,6 @@ assert.equal(normalizeUrl('example.com/a?b=1'), 'https://example.com/a?b=1')
 assert.equal(normalizeUrl('http://example.com'), 'http://example.com')
 assert.equal(normalizeUrl('how do i center a div'), '')
 assert.equal(normalizeUrl('  '), '')
-
-// Terminal links: only this machine's URLs get a browser panel of their own.
-assert.ok(isLocalUrl('http://localhost:5173/'))
-assert.ok(isLocalUrl('http://127.0.0.1:8080/health?x=1'))
-assert.ok(isLocalUrl('http://[::1]:3000'))
-assert.ok(isLocalUrl('https://dev.local'))
-assert.ok(!isLocalUrl('https://example.com'))
-assert.ok(!isLocalUrl('https://localhost.example.com'))
 
 // package.json scripts: names in file order, only string values.
 assert.deepEqual(packageScripts('{"scripts":{"dev":"vite","build":"tsc"}}').scripts, [

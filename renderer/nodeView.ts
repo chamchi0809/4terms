@@ -25,7 +25,6 @@ export interface CanvasViewHooks {
   onResolveBrowserUrl?: (id: string, url: string) => Promise<string>
   onReleaseBrowserUrl?: (id: string) => void
   onBrowserAlert?: (message: string) => void
-  onOpenLocalUrl?: (url: string) => void
   onOpenDevTools?: () => void
   onCustomizeLaunchers?: () => void
   terminals?: TerminalBridge
@@ -327,7 +326,6 @@ export class CanvasView {
         onTitleChange: (title) => this.store.updateTerminalAgent(node.id, { oscTitle: title }),
         onActivity: (activity) => this.store.updateTerminalAgent(node.id, { activity }),
         onCommand: (command) => this.store.setNodeLastCommand(node.id, command),
-        onLocalUrl: this.hooks.onOpenLocalUrl,
       },
       node.lastCommand,
     )

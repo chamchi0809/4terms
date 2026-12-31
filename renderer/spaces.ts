@@ -113,10 +113,6 @@ export class SpaceManager {
     else this.switchSpace(side === 'left' ? -1 : +1)
   }
 
-  openUrlInNewSpace(url: string): void {
-    this.store.addSpace(this.spaceCount, { kind: 'browser', url })
-  }
-
   snapshotOf(index: number, width: number): { el: HTMLElement; height: number } | null {
     const spaceId = this.store.getState().dock.spaces[index]?.id
     const source = spaceId ? this.spaceElements.get(spaceId) : undefined

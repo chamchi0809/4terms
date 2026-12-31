@@ -179,14 +179,10 @@ export class CanvasStore {
     return this.data.dock.spaces[this.data.dock.active]
   }
 
-  addSpace(index: number, firstPanel: Partial<CanvasNodeState> = {}): SpaceLayout {
+  addSpace(index: number): SpaceLayout {
     const created = Array.from(
       { length: PANELS_PER_SPACE },
-      (_, slot): CanvasNodeState => ({
-        kind: 'terminal',
-        ...(slot === 0 ? firstPanel : {}),
-        id: createId(),
-      }),
+      (): CanvasNodeState => ({ kind: 'terminal', id: createId() }),
     )
     const space: SpaceLayout = {
       id: createId(),

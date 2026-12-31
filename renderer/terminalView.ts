@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { letterOf } from '../shared/keybindings'
 import { t } from './i18n'
 import type { AgentActivity, AgentKind } from './types'
-import { classifyAgentTitle, cleanAgentTitle, isLocalUrl } from './types'
+import { classifyAgentTitle, cleanAgentTitle } from './types'
 
 export interface TerminalBridge {
   /** Ask the host to spawn a PTY for this terminal id. */
@@ -46,9 +46,6 @@ export interface TerminalControllerHooks {
   /** A coding-agent launcher command the user ran here, so it can be replayed
    * when the desk reopens. Ordinary shell commands are not reported. */
   onCommand?: (command: string) => void
-  /** A clicked link pointing at this machine (dev server). Unset ⇒ the link goes
-   * to the system browser like any other. */
-  onLocalUrl?: (url: string) => void
   /** Derived coding-agent activity changed (only fires while an agent is attached). */
   onActivity?: (activity: AgentActivity) => void
 }
@@ -273,7 +270,20 @@ export class TerminalController {
     initialCommand?: string,
   ) {
     this.initialCommand = initialCommand
+    const openLink = (_event: MouseEvent, url: string): void => {
+      if (!this.disposed) this.bridge.openExternal(url)
+    }
+    const showLinkTarget = (url: string): void => {
+      if (this.term.element) this.term.element.title = url
+    }
     this.term = new Terminal({
+      // OSC 8 links: xterm's default opens a blank window first, which main denies.
+      // Their text can hide the target, hence the tooltip.
+      linkHandler: {
+        activate: openLink,
+        hover: (_event, url) => showLinkTarget(url),
+        leave: () => showLinkTarget(''),
+      },
       theme: readTheme(),
       fontFamily: TERMINAL_FONT_FAMILY,
       fontSize: TERMINAL_FONT_SIZE,
@@ -286,13 +296,7 @@ export class TerminalController {
     this.fit = new FitAddon()
     this.term.loadAddon(this.fit)
 
-    this.term.loadAddon(
-      new WebLinksAddon((_event, uri) => {
-        if (this.disposed) return
-        if (isLocalUrl(uri) && this.hooks.onLocalUrl) this.hooks.onLocalUrl(uri)
-        else this.bridge.openExternal(uri)
-      }),
-    )
+    this.term.loadAddon(new WebLinksAddon(openLink))
 
     // OSC 0/2 window-title sequences. Always classified (so a state set just
     // before agent detection lands is not lost) and reported cleaned — the

@@ -79,7 +79,6 @@ const view: CanvasView = new CanvasView(store, {
   onResolveBrowserUrl: (id, url) => persistence.resolveBrowserUrl(id, url),
   onReleaseBrowserUrl: (id) => persistence.releaseBrowserUrl(id),
   onBrowserAlert: (message) => persistence.showBrowserAlert(message),
-  onOpenLocalUrl: (url) => spaces.openUrlInNewSpace(url),
   onOpenDevTools: () => persistence.openDevTools(),
   onCustomizeLaunchers: () =>
     launcherSettings.open(settings.customLaunchersGlobal, settings.customLaunchersWorkspace),

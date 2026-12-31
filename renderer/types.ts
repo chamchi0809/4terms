@@ -400,9 +400,3 @@ export function scriptGroups(
     .filter((g) => g.scripts.length > 0)
     .sort((a, b) => a.dir.localeCompare(b.dir))
 }
-
-/** Does this URL point at this machine (a dev server)? Clicking one in a
- * terminal opens it in a browser panel instead of the system browser. */
-export function isLocalUrl(url: string): boolean {
-  return LOCAL_HOST_RE.test(url.trim().replace(/^https?:\/\//i, ''))
-}
